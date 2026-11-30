@@ -1,5 +1,15 @@
 # @kgdiff/viewer
 
+## 0.12.5
+
+### Patch Changes
+
+- @kgdiff/compute@0.12.5
+  - @kgdiff/core@0.12.5
+  - @kgdiff/layout@0.12.5
+  - @kgdiff/renderer@0.12.5
+  - @kgdiff/scene@0.12.5
+
 ## 0.12.4
 
 ### Patch Changes
