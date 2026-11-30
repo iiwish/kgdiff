@@ -107,10 +107,12 @@ relationships = pd.read_parquet(f"{output_dir}/relationships.parquet").to_dict("
 
 # Relationships name their endpoints by title, and titles are unique within a run.
 titles = {e["title"] for e in entities}
-nodes = [
-    {"id": e["title"], "label": e["title"], "type": e["type"], "attrs": attrs(e, NODE_ATTRS)}
-    for e in entities
-]
+nodes = []
+for e in entities:
+    node = {"id": e["title"], "label": e["title"], "attrs": attrs(e, NODE_ATTRS)}
+    if isinstance(e["type"], str) and e["type"]:  # an entity may have no type
+        node["type"] = e["type"]
+    nodes.append(node)
 edges = []
 for r in relationships:
     missing = [t for t in (r["source"], r["target"]) if t not in titles]
@@ -134,7 +136,7 @@ graph = {
     "edges": edges,
 }
 with open(out_path, "w", encoding="utf-8") as f:
-    json.dump(graph, f, ensure_ascii=False, indent=2)
+    json.dump(graph, f, ensure_ascii=False, indent=2, allow_nan=False)
 ```
 
 转换两次运行的结果，再比较：
