@@ -597,6 +597,13 @@ fn write_report_keeps_the_overwrite_check() {
         )],
     );
     assert!(is_error(&answers[0]), "{}", text(&answers[0], 0));
+    // The message names the tool's argument, not the command line's flag.
+    assert!(
+        text(&answers[0], 0)
+            .starts_with("error: output \"a.json\" is the input <before> \"a.json\""),
+        "{}",
+        text(&answers[0], 0)
+    );
     assert!(io_after.written.is_empty());
 }
 

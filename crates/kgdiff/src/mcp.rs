@@ -609,6 +609,10 @@ fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
                     io.cwd()
                 ),
             );
+            // The report's path is the argument `output` here, not the flag `--html`.
+            if tool == Tool::WriteReport {
+                text = text.replacen("error: --html \"", "error: output \"", 1);
+            }
             for message in messages {
                 text = format!("{message}\n{text}");
             }
