@@ -94,3 +94,110 @@ import networkx as nx
 with open("run-a.json", "w") as f:
     json.dump(nx.node_link_data(graph), f)
 ```
+
+## Microsoft GraphRAG
+
+[GraphRAG](https://github.com/microsoft/graphrag) writes its graph as Parquet tables:
+`output/entities.parquet` and `output/relationships.parquet` (`create_final_entities.parquet`
+and `create_final_relationships.parquet` before GraphRAG 2.0). This script turns one run into
+kgdiff JSON with pandas (and pyarrow to read Parquet). The node id is the entity title, because
+GraphRAG's `id` and `human_readable_id` are new on every run, while titles are unique within a
+run and are what relationships use to name their endpoints. A relationship whose endpoint has no
+entity is reported on stderr and left out.
+
+```python
+import json
+import sys
+
+import pandas as pd
+
+NODE_ATTRS = ["description", "text_unit_ids", "frequency", "degree"]
+EDGE_ATTRS = ["description", "weight", "combined_degree", "text_unit_ids"]
+
+
+def attrs(row, columns):
+    out = {}
+    for column in columns:
+        value = row.get(column)
+        if hasattr(value, "tolist"):  # numpy arrays and numbers from Parquet
+            value = value.tolist()
+        if value is not None and value == value:  # skip missing values and NaN
+            out[column] = value
+    return out
+
+
+output_dir, out_path = sys.argv[1], sys.argv[2]
+entities = pd.read_parquet(f"{output_dir}/entities.parquet").to_dict("records")
+relationships = pd.read_parquet(f"{output_dir}/relationships.parquet").to_dict("records")
+
+# Relationships name their endpoints by title, and titles are unique within a run.
+titles = {e["title"] for e in entities}
+nodes = [
+    {"id": e["title"], "label": e["title"], "type": e["type"], "attrs": attrs(e, NODE_ATTRS)}
+    for e in entities
+]
+edges = []
+for r in relationships:
+    missing = [t for t in (r["source"], r["target"]) if t not in titles]
+    if missing:
+        print(f"skipped {r['source']} -> {r['target']}: no entity {missing}", file=sys.stderr)
+        continue
+    edges.append(
+        {
+            "source": r["source"],
+            "target": r["target"],
+            "predicate": "related_to",
+            "attrs": attrs(r, EDGE_ATTRS),
+        }
+    )
+
+graph = {
+    "format": "kgdiff.graph",
+    "version": 1,
+    "meta": {"name": "graphrag", "version": output_dir},
+    "nodes": nodes,
+    "edges": edges,
+}
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(graph, f, ensure_ascii=False, indent=2)
+```
+
+Convert both runs, then compare them:
+
+```sh
+python graphrag_to_kgdiff.py run-a/output run-a.json
+python graphrag_to_kgdiff.py run-b/output run-b.json
+kgdiff run-a.json run-b.json --match similarity \
+  --ignore-attr text_unit_ids --ignore-attr frequency --ignore-attr degree \
+  --ignore-attr weight --ignore-attr combined_degree
+```
+
+`text_unit_ids` lists the chunks an entity or relationship was found in, and `frequency`,
+`degree`, `weight` and `combined_degree` are totals over the whole run, so they change whenever
+the chunking or a neighbour does. Without them, what remains are the descriptions, the types and
+the structure. On two small runs made up for this page:
+
+```
+kgdiff  graphrag run-a/output → run-b/output                               6 nodes · 7 edges
+
+  +1 added   −1 removed   ~2 modified   ⇄1 restructured                 8 changes in 5 hunks
+  ++−−~~~⇄
+
+  Removed 1
+  − Removed “ALBERT EINSTEIN” and 1 relation                  removed · type PERSON · was l…
+  Restructured 1
+  ⇄ “PIERRE CURIE”: related to now points to “GUSTAVE BÉMO…   structure · relation retarget…
+  Modified 2
+  ~ Renamed “MARIE CURIE” → “MARIE SKŁODOWSKA-CURIE”          content · ~1 relation
+  ~ Updated attributes of “POLONIUM”                          content · ~1 attribute
+  Added 1
+  + Added “GUSTAVE BÉMONT” and 1 relation                     added · type PERSON · linked…
+```
+
+Read the renames first: they are entities the two runs named differently, and a wrong pairing
+shows there or under _Possible matches_. The added and removed entities and the retargeted
+relationships are what the new prompt, model or input changed.
+
+The column names are those of GraphRAG 3.3.0
+([Outputs](https://microsoft.github.io/graphrag/index/outputs/)). The script was checked against
+tables with that schema, not against a real GraphRAG run.

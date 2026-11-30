@@ -51,7 +51,7 @@ Last reviewed 2026-11-24, after 0.12.4.
   ([Releasing](releasing.md#native-binaries-and-crates)); it needs the `native` environment,
   its token and `NATIVE_RELEASE_ENABLED`.
 
-- Additions with an issue: the GraphRAG (#18) and ODK (#17) guides.
+- Additions with an issue: the ODK (#17) guide.
 
 ## 0.13, the next breaking release
 

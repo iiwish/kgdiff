@@ -75,3 +75,97 @@ import networkx as nx
 with open("run-a.json", "w") as f:
     json.dump(nx.node_link_data(graph), f)
 ```
+
+## Microsoft GraphRAG
+
+[GraphRAG](https://github.com/microsoft/graphrag) 把图写成 Parquet 表：`output/entities.parquet` 和 `output/relationships.parquet`（GraphRAG 2.0 之前叫 `create_final_entities.parquet` 和 `create_final_relationships.parquet`）。下面的脚本用 pandas（读 Parquet 需要 pyarrow）把一次运行的结果转成 kgdiff JSON。节点 id 用实体的 title：GraphRAG 的 `id` 和 `human_readable_id` 每次运行都是新的，而 title 在一次运行内是唯一的，关系也是用 title 指明两端的实体。如果某条关系的一端找不到对应的实体，脚本会在 stderr 上报告并跳过这条关系。
+
+```python
+import json
+import sys
+
+import pandas as pd
+
+NODE_ATTRS = ["description", "text_unit_ids", "frequency", "degree"]
+EDGE_ATTRS = ["description", "weight", "combined_degree", "text_unit_ids"]
+
+
+def attrs(row, columns):
+    out = {}
+    for column in columns:
+        value = row.get(column)
+        if hasattr(value, "tolist"):  # numpy arrays and numbers from Parquet
+            value = value.tolist()
+        if value is not None and value == value:  # skip missing values and NaN
+            out[column] = value
+    return out
+
+
+output_dir, out_path = sys.argv[1], sys.argv[2]
+entities = pd.read_parquet(f"{output_dir}/entities.parquet").to_dict("records")
+relationships = pd.read_parquet(f"{output_dir}/relationships.parquet").to_dict("records")
+
+# Relationships name their endpoints by title, and titles are unique within a run.
+titles = {e["title"] for e in entities}
+nodes = [
+    {"id": e["title"], "label": e["title"], "type": e["type"], "attrs": attrs(e, NODE_ATTRS)}
+    for e in entities
+]
+edges = []
+for r in relationships:
+    missing = [t for t in (r["source"], r["target"]) if t not in titles]
+    if missing:
+        print(f"skipped {r['source']} -> {r['target']}: no entity {missing}", file=sys.stderr)
+        continue
+    edges.append(
+        {
+            "source": r["source"],
+            "target": r["target"],
+            "predicate": "related_to",
+            "attrs": attrs(r, EDGE_ATTRS),
+        }
+    )
+
+graph = {
+    "format": "kgdiff.graph",
+    "version": 1,
+    "meta": {"name": "graphrag", "version": output_dir},
+    "nodes": nodes,
+    "edges": edges,
+}
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(graph, f, ensure_ascii=False, indent=2)
+```
+
+转换两次运行的结果，再比较：
+
+```sh
+python graphrag_to_kgdiff.py run-a/output run-a.json
+python graphrag_to_kgdiff.py run-b/output run-b.json
+kgdiff run-a.json run-b.json --match similarity \
+  --ignore-attr text_unit_ids --ignore-attr frequency --ignore-attr degree \
+  --ignore-attr weight --ignore-attr combined_degree
+```
+
+`text_unit_ids` 列出实体或关系出现过的文本块，`frequency`、`degree`、`weight` 和 `combined_degree` 是在整次运行上累计的数值，只要分块方式或某个邻居变了，它们就会跟着变。忽略它们之后，剩下的是描述、类型和结构。在为本页构造的两次小规模运行上：
+
+```
+kgdiff  graphrag run-a/output → run-b/output                                 节点 6 · 关系 7
+
+  +1 新增   −1 删除   ~2 修改   ⇄1 结构调整                                  5 组共 8 处变化
+  ++−−~~~⇄
+
+  删除 1
+  − 删除「ALBERT EINSTEIN」及 1 条关系                             删除 · 类型 PERSON · 原…
+  结构调整 1
+  ⇄ 「PIERRE CURIE」的「related to」改为指向「GUSTAVE BÉMONT」…    结构 · 关系改为指向新节…
+  修改 2
+  ~ 「MARIE CURIE」改名为「MARIE SKŁODOWSKA-CURIE」                内容 · 关系 ~1
+  ~ 修改「POLONIUM」的属性                                         内容 · 属性 ~1
+  新增 1
+  + 新增「GUSTAVE BÉMONT」及 1 条关系                              新增 · 类型 PERSON · 关…
+```
+
+先看改名：它们是两次运行叫法不同的实体，配错的一对会出现在这里，或者出现在“可能的匹配”下。新增和删除的实体、改为指向别处的关系，就是新的提示词、模型或输入带来的变化。
+
+列名来自 GraphRAG 3.3.0（[Outputs](https://microsoft.github.io/graphrag/index/outputs/)，英文）。脚本是在按这个 schema 构造的表上检查的，没有在真实的 GraphRAG 运行结果上检查过。
