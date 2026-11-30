@@ -45,7 +45,7 @@ pub struct MemoryIo {
     temps: usize,
     /// Environment variables.
     pub env: IndexMap<String, String>,
-    /// What standard input holds.
+    /// What standard input holds; `read_stdin_line` takes lines from its front.
     pub stdin: Vec<u8>,
     /// Whether stdout is a terminal.
     pub is_tty: bool,
@@ -228,6 +228,15 @@ impl CliIo for MemoryIo {
             return Err(StdinError::TooLarge);
         }
         Ok(self.stdin.clone())
+    }
+
+    /// Takes the line from the front of `stdin`.
+    fn read_stdin_line(&mut self, max_bytes: u64) -> Result<Option<Vec<u8>>, StdinError> {
+        let mut rest: &[u8] = &self.stdin;
+        let line = crate::system::read_line(&mut rest, max_bytes);
+        let consumed = self.stdin.len() - rest.len();
+        self.stdin.drain(..consumed);
+        line
     }
 
     fn read_file(&mut self, path: &str) -> io::Result<Vec<u8>> {

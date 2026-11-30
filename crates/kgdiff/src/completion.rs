@@ -18,6 +18,7 @@ fn subcommand_description(name: &str) -> &'static str {
         "apply" => "Apply a delta to a graph",
         "help" => "Show help",
         "completion" => "Print a shell completion script",
+        "mcp" => "Serve MCP on stdio for AI agents (experimental)",
         _ => "",
     }
 }
@@ -40,7 +41,7 @@ fn described(command: &'static str, topic: HelpTopic) -> Described {
 }
 
 /// `kgdiff help` takes `--color` only; the rest of `completion`'s options are its own.
-fn commands() -> [Described; 4] {
+fn commands() -> [Described; 5] {
     let mut help = described("help", HelpTopic::Completion);
     help.options.retain(|(o, _)| o.name == "color");
     [
@@ -48,6 +49,7 @@ fn commands() -> [Described; 4] {
         described("apply", HelpTopic::Apply),
         help,
         described("completion", HelpTopic::Completion),
+        described("mcp", HelpTopic::Mcp),
     ]
 }
 
@@ -161,6 +163,8 @@ _kgdiff() {
         "        completion) [[ $COMP_CWORD -eq 2 ]] && COMPREPLY=($(compgen -W \"{}\" -- \"$cur\")) ;;",
         Shell::ALL.join(" ")
     );
+    // `kgdiff mcp` takes no arguments.
+    out.push_str("        mcp) ;;\n");
     let _ = writeln!(
         out,
         "        *)\n            [[ $COMP_CWORD -eq 1 ]] && COMPREPLY=($(compgen -W \"{}\" -- \"$cur\"))\n            _kgdiff_files ;;",
@@ -256,6 +260,7 @@ _kgdiff_first() {
         "apply" => "'1:graph:_files' '2:delta:_files'".to_owned(),
         "help" => format!("'1:topic:({})'", HELP_TOPICS.join(" ")),
         "completion" => format!("'1:shell:({})'", Shell::ALL.join(" ")),
+        "mcp" => String::new(),
         _ => "'1: :_kgdiff_first' '2:after:_files'".to_owned(),
     };
     let args = |c: &Described, indent: &str| {
@@ -356,6 +361,7 @@ complete -c kgdiff -e
             words.join(" ")
         );
     }
+    let _ = writeln!(out, "complete -c kgdiff -n '__kgdiff_in mcp' -f");
     for c in commands {
         out.push('\n');
         for (o, description) in &c.options {

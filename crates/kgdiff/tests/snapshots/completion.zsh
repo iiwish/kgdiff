@@ -11,7 +11,7 @@ _kgdiff_first() {
         return
     fi
     _alternative \
-        'commands:command:((apply\:"Apply a delta to a graph" help\:"Show help" completion\:"Print a shell completion script"))' \
+        'commands:command:((apply\:"Apply a delta to a graph" help\:"Show help" completion\:"Print a shell completion script" mcp\:"Serve MCP on stdio for AI agents (experimental)"))' \
         'files:file:_files'
 }
 
@@ -50,7 +50,7 @@ _kgdiff() {
                 args=(
                     '--color=[auto, always, never]:color:(auto always never)'
                 )
-                _arguments -s -S $args '1:topic:(apply completion)'
+                _arguments -s -S $args '1:topic:(apply completion mcp)'
                 return ;;
             completion)
                 shift words
@@ -61,6 +61,16 @@ _kgdiff() {
                     '--color=[auto, always, never]:color:(auto always never)'
                 )
                 _arguments -s -S $args '1:shell:(bash zsh fish)'
+                return ;;
+            mcp)
+                shift words
+                (( CURRENT-- ))
+                args=(
+                    '(-h --help)--help[Show this help]'
+                    '(-h --help)-h[Show this help]'
+                    '--color=[auto, always, never (for this help)]:color:(auto always never)'
+                )
+                _arguments -s -S $args 
                 return ;;
         esac
     fi

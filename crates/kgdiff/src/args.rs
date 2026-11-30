@@ -137,6 +137,8 @@ pub enum Command {
     Apply(Box<ApplyCommandOptions>),
     /// `kgdiff completion <shell>`.
     Completion(Shell),
+    /// `kgdiff mcp`: the MCP server on stdin and stdout (experimental).
+    Mcp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +146,7 @@ pub enum HelpTopic {
     Main,
     Apply,
     Completion,
+    Mcp,
 }
 
 /// A shell `kgdiff completion` writes a script for.
@@ -168,9 +171,9 @@ impl Shell {
 }
 
 /// The subcommands, as the first argument names them.
-pub const SUBCOMMANDS: [&str; 3] = ["apply", "help", "completion"];
+pub const SUBCOMMANDS: [&str; 4] = ["apply", "help", "completion", "mcp"];
 /// What `kgdiff help <topic>` accepts.
-pub const HELP_TOPICS: [&str; 2] = ["apply", "completion"];
+pub const HELP_TOPICS: [&str; 3] = ["apply", "completion", "mcp"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -289,6 +292,8 @@ const REPEATABLE: [&str; 4] = ["hierarchy", "ignore-attr", "panels", "watch-attr
 /// `kgdiff help [topic]` and `kgdiff completion <shell>`.
 const HELP_SPEC: [OptionSpec; 1] = [string("color")];
 const COMPLETION_SPEC: [OptionSpec; 2] = [short(boolean("help"), 'h'), string("color")];
+/// `kgdiff mcp`: the same two, `--color` for its help page.
+const MCP_SPEC: [OptionSpec; 2] = COMPLETION_SPEC;
 
 // ─── What a shell completes ──────────────────────────────────────────────────
 
@@ -339,6 +344,7 @@ pub fn completion_options(topic: HelpTopic) -> Vec<CompletionOption> {
         HelpTopic::Main => diff_spec(),
         HelpTopic::Apply => apply_spec(),
         HelpTopic::Completion => COMPLETION_SPEC.to_vec(),
+        HelpTopic::Mcp => MCP_SPEC.to_vec(),
     };
     spec.iter()
         .map(|s| CompletionOption {
@@ -1186,6 +1192,38 @@ fn parse_completion(argv: &[String]) -> CliResult<Command> {
     }
 }
 
+/// `kgdiff mcp [--color <when>]`: no arguments; the server reads its requests from stdin.
+fn parse_mcp(argv: &[String]) -> CliResult<Command> {
+    let v = Values(raw_parse(argv, &MCP_SPEC, 0)?);
+    let color = parse_common(&v)?.color;
+    if v.flag("help") {
+        return Ok(Command::Help {
+            topic: HelpTopic::Mcp,
+            color,
+        });
+    }
+    match v.0.positionals.as_slice() {
+        [] => Ok(Command::Mcp),
+        extra => Err(usage_with(
+            format!(
+                "Unexpected {} {}.",
+                if extra.len() > 1 {
+                    "arguments"
+                } else {
+                    "argument"
+                },
+                extra
+                    .iter()
+                    .map(|p| format!("\"{p}\""))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            "kgdiff mcp takes no arguments: the client sends the graphs to compare in its \
+             requests. Run `kgdiff help mcp` for usage.",
+        )),
+    }
+}
+
 /// Parses `argv` (without the program name) into a command.
 ///
 /// # Errors
@@ -1195,17 +1233,19 @@ pub fn parse_command_line(argv: &[String]) -> CliResult<Command> {
     match argv.first().map(String::as_str) {
         Some("apply") => parse_apply(&argv[1..]),
         Some("help") => {
-            // `kgdiff help [apply|completion] [--color <when>]`
+            // `kgdiff help [apply|completion|mcp] [--color <when>]`
             let raw = raw_parse(&argv[1..], &HELP_SPEC, 0)?;
             let topic = raw.positionals.join(" ");
             let help_topic = match topic.as_str() {
                 "" => HelpTopic::Main,
                 "apply" => HelpTopic::Apply,
                 "completion" => HelpTopic::Completion,
+                "mcp" => HelpTopic::Mcp,
                 _ => {
                     return Err(usage_with(
                         format!("Unknown help topic \"{topic}\"."),
-                        "Try `kgdiff help`, `kgdiff help apply` or `kgdiff help completion`.",
+                        "Try `kgdiff help`, `kgdiff help apply`, `kgdiff help completion` or \
+                         `kgdiff help mcp`.",
                     ));
                 }
             };
@@ -1216,6 +1256,7 @@ pub fn parse_command_line(argv: &[String]) -> CliResult<Command> {
             })
         }
         Some("completion") => parse_completion(&argv[1..]),
+        Some("mcp") => parse_mcp(&argv[1..]),
         _ => parse_diff(argv),
     }
 }

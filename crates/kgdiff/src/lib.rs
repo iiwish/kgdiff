@@ -48,6 +48,8 @@ pub mod help;
 pub mod inputs;
 pub mod io;
 #[doc(hidden)]
+pub mod mcp;
+#[doc(hidden)]
 pub mod output;
 #[doc(hidden)]
 pub mod paths;

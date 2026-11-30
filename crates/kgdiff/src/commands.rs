@@ -274,6 +274,96 @@ fn load_compute(o: &DiffCommandOptions, io: &mut dyn CliIo, ctx: &OutputContext)
     }
 }
 
+/// Two inputs read, parsed and diffed as `kgdiff <before> <after>` does, with the title of
+/// its outputs; parse warnings and graph issues are reported on stderr on the way.
+pub struct DiffRun {
+    pub result: DiffResult,
+    pub title: String,
+    pub before_input: RawInput,
+    pub after_input: RawInput,
+    pub before_meta: Option<Object>,
+    pub after_meta: Option<Object>,
+    pub before_format: FormatId,
+    pub after_format: FormatId,
+    /// The prefixes of the files, for `--kgcl` only (empty otherwise).
+    pub prefixes: Vec<(String, String)>,
+}
+
+/// Reads, parses and diffs the two inputs of `o`: the part of [`run_diff`] before any output,
+/// which `kgdiff mcp` shares.
+///
+/// # Errors
+///
+/// An input that cannot be read or parsed, or options the engine rejects.
+pub fn read_and_diff(
+    o: &DiffCommandOptions,
+    ctx: &OutputContext,
+    io: &mut dyn CliIo,
+) -> CliResult<DiffRun> {
+    let read = ReadOptions {
+        allow_empty: o.allow_empty,
+        empty_hint: None,
+    };
+    let (before_input, after_input) = read_pair(
+        io,
+        (&o.before, "<before>", read),
+        (&o.after, "<after>", read),
+    )?;
+    let languages = o.languages.as_deref();
+    let before = parse_input(
+        &before_input,
+        &GraphParseOptions {
+            format: o.before_format,
+            languages,
+            format_flag: format_flag(o, "--before-format"),
+        },
+    )?;
+    let after = parse_input(
+        &after_input,
+        &GraphParseOptions {
+            format: o.after_format,
+            languages,
+            format_flag: format_flag(o, "--after-format"),
+        },
+    )?;
+    report_parse_warnings(ctx, io, &before_input, &before.warnings);
+    report_parse_warnings(ctx, io, &after_input, &after.warnings);
+
+    let meta = |r: &ParseResult| r.graph.get("meta").and_then(Value::as_object).cloned();
+    let (before_meta, after_meta) = (meta(&before), meta(&after));
+    let prefixes = if o.kgcl.is_some() {
+        file_prefixes(&before, &after)
+    } else {
+        Vec::new()
+    };
+    let (before_format, after_format) = (before.format, after.format);
+    let result = run_diff_engine(
+        Value::Object(before.graph),
+        Value::Object(after.graph),
+        &o.diff,
+    )?;
+    report_issues(ctx, io, &before_input, &result.before);
+    report_issues(ctx, io, &after_input, &result.after);
+
+    let title = o.title.clone().unwrap_or_else(|| {
+        default_title(
+            (before_meta.as_ref(), &before_input),
+            (after_meta.as_ref(), &after_input),
+        )
+    });
+    Ok(DiffRun {
+        result,
+        title,
+        before_input,
+        after_input,
+        before_meta,
+        after_meta,
+        before_format,
+        after_format,
+        prefixes,
+    })
+}
+
 /// Runs the diff command; the exit code.
 pub fn run_diff(o: &DiffCommandOptions, io: &mut dyn CliIo) -> CliResult<u8> {
     let ctx = OutputContext::new(io, &o.common);
@@ -320,57 +410,17 @@ pub fn run_diff(o: &DiffCommandOptions, io: &mut dyn CliIo) -> CliResult<u8> {
         None
     };
 
-    let read = ReadOptions {
-        allow_empty: o.allow_empty,
-        empty_hint: None,
-    };
-    let (before_input, after_input) = read_pair(
-        io,
-        (&o.before, "<before>", read),
-        (&o.after, "<after>", read),
-    )?;
-    let languages = o.languages.as_deref();
-    let before = parse_input(
-        &before_input,
-        &GraphParseOptions {
-            format: o.before_format,
-            languages,
-            format_flag: format_flag(o, "--before-format"),
-        },
-    )?;
-    let after = parse_input(
-        &after_input,
-        &GraphParseOptions {
-            format: o.after_format,
-            languages,
-            format_flag: format_flag(o, "--after-format"),
-        },
-    )?;
-    report_parse_warnings(&ctx, io, &before_input, &before.warnings);
-    report_parse_warnings(&ctx, io, &after_input, &after.warnings);
-
-    let meta = |r: &ParseResult| r.graph.get("meta").and_then(Value::as_object).cloned();
-    let (before_meta, after_meta) = (meta(&before), meta(&after));
-    let prefixes = if o.kgcl.is_some() {
-        file_prefixes(&before, &after)
-    } else {
-        Vec::new()
-    };
-    let (before_format, after_format) = (before.format, after.format);
-    let result = run_diff_engine(
-        Value::Object(before.graph),
-        Value::Object(after.graph),
-        &o.diff,
-    )?;
-    report_issues(&ctx, io, &before_input, &result.before);
-    report_issues(&ctx, io, &after_input, &result.after);
-
-    let title = o.title.clone().unwrap_or_else(|| {
-        default_title(
-            (before_meta.as_ref(), &before_input),
-            (after_meta.as_ref(), &after_input),
-        )
-    });
+    let DiffRun {
+        result,
+        title,
+        before_input,
+        after_input,
+        before_meta,
+        after_meta,
+        before_format,
+        after_format,
+        prefixes,
+    } = read_and_diff(o, &ctx, io)?;
     let generator = format!("kgdiff {VERSION}");
 
     // HTML: written to -o, or to a temporary file when only --open was given.

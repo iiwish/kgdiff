@@ -53,6 +53,8 @@ kgdiff 遵循[语义化版本](https://semver.org/lang/zh-CN/)。本页说明版
 
 KGCL 导出同样是实验性的：`--kgcl` 的输出，以及 `kgdiff_report` 的 `render_kgcl`、`KgclOptions` 和 `Kgcl`（`kgcl` 模块）。哪些变更写成哪条 KGCL 命令、哪些写成注释，在 OBO 工具用过之前可能在次版本里改变。
 
+MCP 服务器 `kgdiff mcp` 同样是实验性的：在 Agent 用过一段时间之前，它的工具、参数和返回结果可能在次版本里变化。
+
 ## 平台
 
 - **Node.js**：`engines` 列出的版本线（22 及以后），每条都在 CI 里测试。

@@ -27,7 +27,8 @@ cargo install kgdiff                 # Rust
 kgdiff <before> <after> [options]
 kgdiff apply <graph> <delta> [-o <file>] [--no-strict [--verbose]] [--verify-target] [--allow-empty]
 kgdiff completion <bash|zsh|fish>
-kgdiff --help | --version | help [apply|completion]
+kgdiff mcp
+kgdiff --help | --version | help [apply|completion|mcp]
 ```
 
 `<before>` / `<after>` 是文件路径，或者用 `-` 表示标准输入（最多一侧）。空输入（0 字节或只有空白，无论来自文件还是标准输入）视为输入错误，除非加上 `--allow-empty`，这时按空图读取。否则一侧悄悄变空，结果就会是“全部删除”。
@@ -128,7 +129,11 @@ mkdir -p ~/.zfunc && kgdiff completion zsh > ~/.zfunc/_kgdiff
 kgdiff completion fish > ~/.config/fish/completions/kgdiff.fish
 ```
 
-脚本能补全选项（长短两种写法）、取值固定的选项的值（`--format`、`--before-format`、`--after-format`、`--match`、`--edge-identity`、`--theme`、`--mode`、`--scope`、`--color`、`--locale`）、两个图文件和接受文件的选项的文件名，以及 `apply`、`help`、`completion` 这三个命令和它们各自的选项。脚本是从解析命令行用的同一批表生成的，所以列出的正好是打印它的那个版本的选项。`apply`、`help` 和 `completion` 只有作为第一个参数时才是命令：要比较叫这些名字的文件，把它写成路径（`./completion`）。
+脚本能补全选项（长短两种写法）、取值固定的选项的值（`--format`、`--before-format`、`--after-format`、`--match`、`--edge-identity`、`--theme`、`--mode`、`--scope`、`--color`、`--locale`）、两个图文件和接受文件的选项的文件名，以及 `apply`、`help`、`completion` 这三个命令和它们各自的选项，还有 `mcp`。脚本是从解析命令行用的同一批表生成的，所以列出的正好是打印它的那个版本的选项。`apply`、`help`、`completion` 和 `mcp` 只有作为第一个参数时才是命令：要比较叫这些名字的文件，把它写成路径（`./completion`）。
+
+### MCP 服务器（实验性）
+
+`kgdiff mcp` 在标准输入输出上提供 [Model Context Protocol](https://modelcontextprotocol.io/) 服务，让 AI Agent 审阅自己对图谱的修改。由 MCP 客户端启动；不接受参数，标准输入关闭后退出。两个工具走的都是本页的管线：`diff_graphs` 返回 `--markdown` 的 Markdown 和 `--json` 里的 `stats`，最多列出 `hunk_limit` 组变更（默认 100）；`write_report` 写出 `-o` 的报告并返回路径。两者都以文件路径接受 `before` 和 `after`，以及 `format`、`match`、`threshold`、`hierarchy`、`ignore_attrs` 几个选项，取值与同名的命令行选项相同。相对路径按服务器的工作目录解析，`KGDIFF_MAX_INPUT` 照样生效，不访问网络。Claude Code 等客户端的配置见[审阅 Agent 对图谱的修改](guide/agent-review.md)。
 
 ## 终端摘要
 

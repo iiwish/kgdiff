@@ -45,6 +45,9 @@ pub fn resolve_path(io: &dyn CliIo, path: &str) -> String {
     paths::resolve(&io.cwd(), path)
 }
 
+/// The hint of an input file that does not exist.
+pub const MISSING_FILE_HINT: &str = "Check the path. Use - to read from stdin.";
+
 /// The default input size limit, after decompression: 1 GiB.
 pub const DEFAULT_MAX_INPUT: u64 = 1024 * 1024 * 1024;
 
@@ -294,7 +297,7 @@ pub fn read_input(
             Ok(None) => return Err(too_large(&where_, limit).into()),
             Err(error) => {
                 let hint = match system_error_code(&error) {
-                    Some("ENOENT") => Some("Check the path. Use - to read from stdin."),
+                    Some("ENOENT") => Some(MISSING_FILE_HINT),
                     Some("EISDIR") => Some("Pass a file, not a directory."),
                     Some("EACCES") => Some("Check the file permissions."),
                     _ => None,

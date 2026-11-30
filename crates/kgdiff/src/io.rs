@@ -94,6 +94,22 @@ pub trait CliIo: Env {
     ///
     /// [`StdinError::TooLarge`] beyond `max_bytes`, or [`StdinError::Io`] when reading fails.
     fn read_stdin(&mut self, max_bytes: u64) -> Result<Vec<u8>, StdinError>;
+    /// The next line of stdin without its `\n` (and a `\r` before it), `None` at the end of
+    /// stdin: how `kgdiff mcp` reads its messages. A line longer than `max_bytes` is read to its
+    /// end and dropped, and gives [`StdinError::TooLarge`]. The default implementation reads
+    /// nothing: it gives an [`io::ErrorKind::Unsupported`] error.
+    ///
+    /// # Errors
+    ///
+    /// [`StdinError::TooLarge`] for a line beyond `max_bytes`, or [`StdinError::Io`] when
+    /// reading fails.
+    fn read_stdin_line(&mut self, max_bytes: u64) -> Result<Option<Vec<u8>>, StdinError> {
+        let _ = max_bytes;
+        Err(StdinError::Io(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this host does not read stdin line by line",
+        )))
+    }
     /// A whole file.
     ///
     /// # Errors
