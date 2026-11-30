@@ -550,7 +550,7 @@ mod in_the_shells {
             words.retain(|w| w.starts_with(typed));
             words
         };
-        let cases: [(&str, &[&str]); 15] = [
+        let cases: [(&str, &[&str]); 17] = [
             ("kgdiff --ma", &["--markdown", "--match"]),
             ("kgdiff --match ", &["auto", "id", "similarity"]),
             ("kgdiff --theme ", &["auto", "dark", "light"]),
@@ -562,7 +562,9 @@ mod in_the_shells {
             ("kgdiff graph.json ap", &[]),
             ("kgdiff apply --no", &["--no-strict"]),
             ("kgdiff apply gr", &["graph.json"]),
-            ("kgdiff help ", &["apply", "completion"]),
+            ("kgdiff help ", &["apply", "completion", "mcp"]),
+            ("kgdiff mc", &["mcp"]),
+            ("kgdiff mcp --h", &["--help"]),
             ("kgdiff help apply ", &[]),
             ("kgdiff completion ", &["bash", "fish", "zsh"]),
             ("kgdiff completion fish ", &[]),

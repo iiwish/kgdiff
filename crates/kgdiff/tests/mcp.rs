@@ -559,11 +559,16 @@ fn write_report_writes_the_report_of_o_and_returns_its_path() {
     let answer = &answers[0];
     assert!(!is_error(answer), "{}", text(answer, 0));
     let path = format!("{CWD}/out/report.html");
+    // On Windows the path comes back with its separators (`\work\out\report.html`).
+    let slashes = |s: &str| s.replace('\\', "/");
     assert_eq!(
-        structured(answer).get("path").and_then(Value::as_str),
-        Some(path.as_str())
+        structured(answer)
+            .get("path")
+            .and_then(Value::as_str)
+            .map(slashes),
+        Some(path.clone())
     );
-    assert!(text(answer, 0).contains(&path));
+    assert!(slashes(&text(answer, 0)).contains(&path));
 
     let cli = run_with(
         &[
