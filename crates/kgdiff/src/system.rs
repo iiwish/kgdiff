@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -40,6 +40,50 @@ fn write_all(mut out: impl Write, text: &str) {
     {
         std::process::exit(0);
     }
+}
+
+/// One line of `input` for [`CliIo::read_stdin_line`]: at most `max_bytes` kept, the rest of a
+/// longer line read and dropped.
+pub(crate) fn read_line(
+    input: &mut impl BufRead,
+    max_bytes: u64,
+) -> Result<Option<Vec<u8>>, StdinError> {
+    let mut line = Vec::new();
+    let mut too_large = false;
+    loop {
+        let chunk = input.fill_buf().map_err(StdinError::Io)?;
+        if chunk.is_empty() {
+            break;
+        }
+        let (take, done) = match chunk.iter().position(|&b| b == b'\n') {
+            Some(i) => (i + 1, true),
+            None => (chunk.len(), false),
+        };
+        if !too_large {
+            line.extend_from_slice(&chunk[..take]);
+            if u64::try_from(line.len()).unwrap_or(u64::MAX) > max_bytes.saturating_add(2) {
+                too_large = true;
+                line.clear();
+            }
+        }
+        input.consume(take);
+        if done {
+            break;
+        }
+    }
+    if too_large {
+        return Err(StdinError::TooLarge);
+    }
+    if line.is_empty() {
+        return Ok(None);
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+    }
+    Ok(Some(line))
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -189,6 +233,10 @@ impl CliIo for SystemIo {
 
     fn write_stderr(&mut self, text: &str) {
         write_all(io::stderr().lock(), text);
+    }
+
+    fn read_stdin_line(&mut self, max_bytes: u64) -> Result<Option<Vec<u8>>, StdinError> {
+        read_line(&mut io::stdin().lock(), max_bytes)
     }
 
     fn read_stdin(&mut self, max_bytes: u64) -> Result<Vec<u8>, StdinError> {

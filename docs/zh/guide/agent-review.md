@@ -1,0 +1,63 @@
+# 审阅 Agent 对图谱的修改
+
+修改知识图谱的 AI Agent 可以先用 kgdiff 检查自己的改动，再拿给你看。`kgdiff mcp` 是一个走标准输入输出的 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器：Claude Code、Cursor 等 MCP 客户端启动它，Agent 调用其中两个工具，比较一个图谱文件的两个版本。
+
+`kgdiff mcp` 是**实验性**的：工具、参数和返回结果都可能在次版本里变化（见[版本策略](../versioning.md#实验性-api)）。需要 kgdiff 0.12.5 或更新的版本。
+
+## 配置
+
+服务器就是 `kgdiff` 这个二进制，所以用哪种方式安装 kgdiff 都可以。装了 Node.js 的话，客户端启动服务器时由 `npx` 下载。
+
+Claude Code，配置到当前项目：
+
+```sh
+claude mcp add --scope project kgdiff -- npx -y @kgdiff/cli mcp
+```
+
+这会在项目根目录写出 `.mcp.json`。其他客户端在各自的配置文件里写同样的条目，比如 Cursor 的 `.cursor/mcp.json`：
+
+```json
+{
+  "mcpServers": {
+    "kgdiff": {
+      "command": "npx",
+      "args": ["-y", "@kgdiff/cli", "mcp"]
+    }
+  }
+}
+```
+
+已经安装了 kgdiff（`npm install --global @kgdiff/cli`、`pipx install pykgdiff` 或 `cargo install kgdiff`）的话，改用 `"command": "kgdiff", "args": ["mcp"]`。没有 Node.js 时，`"command": "uvx", "args": ["--from", "pykgdiff", "kgdiff", "mcp"]` 从 PyPI 运行。
+
+## 两个工具
+
+**`diff_graphs`** 比较两个图谱文件，返回：
+
+- 与 `kgdiff --markdown` 相同的 Markdown 摘要：改了什么，按变更组（hunk）归好（合并、拆分、移动、改名、增删的节点和边），重点关注的属性排在前面；
+- 结构化的计数：`identical`、`hunks`（`total`、`listed`、`omitted`）、`kgdiff --json` 里的 `stats`，以及 `messages`，即命令行会打印到 stderr 的警告。
+
+**`write_report`** 写出两个图谱文件的交互式 HTML 报告，等同 `kgdiff <before> <after> -o <output>`，返回报告的绝对路径，用在需要人来看的时候。
+
+两个工具都接受 `before` 和 `after`（文件路径）以及主要的 diff 选项，名字、取值和默认值都和命令行的同名选项一致：`format`（`--format`）、`match`（`--match`）、`threshold`（`--threshold`）、`hierarchy`（`--hierarchy`，列表）和 `ignore_attrs`（`--ignore-attr`，列表）。`write_report` 另有 `output`（必填）和 `title`。
+
+`diff_graphs` 最多列出 `hunk_limit` 组变更（默认 100，与 `--markdown` 相同；0 表示全部列出），免得一次大改动占满 Agent 的上下文。超出时，Markdown 末尾会说明还有多少组没列出，`hunks.omitted` 里是这个数。
+
+Agent 最好保留修改前的版本，例如这样交代：
+
+> 修改 `ontology/onto.ttl` 之前，先把它复制到 `/tmp/onto-before.ttl`。改完以后，用这两个文件调用 `diff_graphs`，把摘要给我看。
+
+## 路径和限制
+
+- 相对路径按客户端启动服务器时的目录解析，通常是项目目录。拿不准时用绝对路径。服务器不使用客户端的 roots。
+- 不接受 `-`（标准输入）：标准输入用来传协议消息。
+- 输入沿用命令行的大小限制（`KGDIFF_MAX_INPUT`，默认 1 GiB，可以在服务器的 `env` 里设置），gzip 压缩的文件和 UTF-16 的处理也与命令行相同。
+- 服务器只读两个输入文件，`write_report` 另外写出输出文件；不访问网络。和 `-o` 一样，`write_report` 会覆盖 `output` 处已有的文件，但不会写到输入文件上。
+- 调用失败时（文件不存在、选项取值不对、输入超过限制），返回标为错误的工具结果，内容是命令行会给出的错误信息和提示，Agent 可以据此改正调用。
+
+## 协议
+
+`kgdiff mcp` 实现 MCP 2026-07-28；对以 `initialize` 开始的客户端，实现 2025-11-25、2025-06-18、2025-03-26 和 2024-11-05 这几个版本。只提供工具，没有 resources、prompts、roots 和 sampling。stdout 上只有协议消息，一行一条；stderr 上只在启动时写一行。客户端关闭标准输入后退出。`kgdiff help mcp` 是本页的简要版。
+
+## 还没有的
+
+用内联文本代替文件路径、带筛选的 `list_changes` 工具，以及任何会写图谱的工具（比如应用增量），都还没有做。可以到 [issue #13](https://github.com/iiwish/kgdiff/issues/13) 讨论。

@@ -47,6 +47,10 @@ const MAIN: &[Section] = &[
                 None,
             ),
             ("kgdiff completion <bash|zsh|fish>", None),
+            (
+                "kgdiff mcp",
+                Some("an MCP server for AI agents (experimental)"),
+            ),
         ],
         note: Some(
             "Graphs: JSON (.json), JSON-LD (.jsonld), Turtle (.ttl), N-Triples (.nt), N-Quads (.nq), \
@@ -335,7 +339,7 @@ const COMPLETION: &[Section] = &[
         lines: &[("kgdiff completion <bash|zsh|fish>", None)],
         note: Some(
             "Prints a completion script for the shell on stdout: options and their values, \
-             file names, and the apply, help and completion commands.",
+             file names, and the apply, help, completion and mcp commands.",
         ),
         entries: &[],
     },
@@ -363,11 +367,64 @@ const COMPLETION: &[Section] = &[
     },
 ];
 
+const MCP: &[Section] = &[
+    Section {
+        title: "Usage",
+        lines: &[("kgdiff mcp", None)],
+        note: Some(
+            "Experimental. Serves the Model Context Protocol on stdin and stdout, for an AI agent \
+             to review the graph edits it makes: the client starts it and sends one JSON-RPC \
+             message per line. Its tools read files and never use the network. Relative paths \
+             resolve against the directory it was started in, and KGDIFF_MAX_INPUT limits each \
+             input as it does for a diff.",
+        ),
+        entries: &[],
+    },
+    Section {
+        title: "Tools",
+        note: None,
+        entries: &[
+            e(
+                "diff_graphs",
+                "Compare two graph files: the Markdown of --markdown and the counts",
+            ),
+            e(
+                "write_report",
+                "Write the interactive HTML report of two graph files (-o) and return its path",
+            ),
+        ],
+        lines: &[],
+    },
+    Section {
+        title: "Options",
+        note: None,
+        entries: &[
+            d(
+                "--color <when>",
+                "auto, always, never (for this help)",
+                "auto",
+            ),
+            e("-h, --help", "Show this help"),
+        ],
+        lines: &[],
+    },
+    Section {
+        title: "Example",
+        lines: &[(
+            "claude mcp add kgdiff -- npx -y @kgdiff/cli mcp",
+            Some("in Claude Code"),
+        )],
+        note: Some("docs/guide/agent-review.md has the configuration of other clients."),
+        entries: &[],
+    },
+];
+
 fn sections(topic: HelpTopic) -> &'static [Section] {
     match topic {
         HelpTopic::Main => MAIN,
         HelpTopic::Apply => APPLY,
         HelpTopic::Completion => COMPLETION,
+        HelpTopic::Mcp => MCP,
     }
 }
 
@@ -445,6 +502,7 @@ pub fn render_help(topic: HelpTopic, version: &str, paint: &Painter, width: usiz
             HelpTopic::Main => "git diff for knowledge graphs",
             HelpTopic::Apply => "apply a delta to a graph",
             HelpTopic::Completion => "print a shell completion script",
+            HelpTopic::Mcp => "an MCP server for AI agents (experimental)",
         })
     )];
     for section in sections {

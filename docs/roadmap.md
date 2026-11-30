@@ -43,11 +43,15 @@ Last reviewed 2026-11-24, after 0.12.4.
 - **`NUL` as an output on Windows** is untested: `-o /dev/null` works on Unix since 0.12.4.
 - **Two outputs to `/dev/null` in one run** (`--json /dev/null --delta /dev/null`) are refused as
   two outputs to one file; one output there works.
+- **`kgdiff mcp`, after its first release** (#13, experimental): the tests run whole sessions
+  against the binary, but no MCP client has called it yet. Not done: the client's roots (paths
+  resolve against the working directory), inline graph text with a `format`, `list_changes`, and
+  any tool that writes a graph.
 - **Native binaries on GitHub releases and a Homebrew formula.** The workflow is ready
   ([Releasing](releasing.md#native-binaries-and-crates)); it needs the `native` environment,
   its token and `NATIVE_RELEASE_ENABLED`.
 
-- Additions with an issue: an MCP server (#13), the GraphRAG (#18) and ODK (#17) guides.
+- Additions with an issue: the GraphRAG (#18) and ODK (#17) guides.
 
 ## 0.13, the next breaking release
 

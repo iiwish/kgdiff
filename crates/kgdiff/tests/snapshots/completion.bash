@@ -27,7 +27,7 @@ _kgdiff() {
     cmd=diff
     if [[ $COMP_CWORD -gt 1 ]]; then
         case "${COMP_WORDS[1]}" in
-            apply|help|completion) cmd="${COMP_WORDS[1]}" ;;
+            apply|help|completion|mcp) cmd="${COMP_WORDS[1]}" ;;
         esac
     fi
 
@@ -81,6 +81,9 @@ _kgdiff() {
         completion:--color)
             COMPREPLY=($(compgen -W "auto always never" -- "$cur"))
             return ;;
+        mcp:--color)
+            COMPREPLY=($(compgen -W "auto always never" -- "$cur"))
+            return ;;
     esac
 
     if [[ "$cur" == -* ]]; then
@@ -89,15 +92,17 @@ _kgdiff() {
             apply) COMPREPLY=($(compgen -W "--help -h --version -v --quiet -q --color --locale --lang --pretty --output -o --format -f --no-strict --verify-target --allow-empty --verbose" -- "$cur")) ;;
             help) COMPREPLY=($(compgen -W "--color" -- "$cur")) ;;
             completion) COMPREPLY=($(compgen -W "--help -h --color" -- "$cur")) ;;
+            mcp) COMPREPLY=($(compgen -W "--help -h --color" -- "$cur")) ;;
         esac
         return
     fi
 
     case "$cmd" in
-        help) [[ $COMP_CWORD -eq 2 ]] && COMPREPLY=($(compgen -W "apply completion" -- "$cur")) ;;
+        help) [[ $COMP_CWORD -eq 2 ]] && COMPREPLY=($(compgen -W "apply completion mcp" -- "$cur")) ;;
         completion) [[ $COMP_CWORD -eq 2 ]] && COMPREPLY=($(compgen -W "bash zsh fish" -- "$cur")) ;;
+        mcp) ;;
         *)
-            [[ $COMP_CWORD -eq 1 ]] && COMPREPLY=($(compgen -W "apply help completion" -- "$cur"))
+            [[ $COMP_CWORD -eq 1 ]] && COMPREPLY=($(compgen -W "apply help completion mcp" -- "$cur"))
             _kgdiff_files ;;
     esac
 }

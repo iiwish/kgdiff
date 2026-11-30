@@ -1,0 +1,888 @@
+//! `kgdiff mcp`: a Model Context Protocol server on stdin and stdout, for an AI agent to review
+//! the graph edits it makes. **Experimental**: its tools, their arguments and their results may
+//! change in a minor release.
+//!
+//! The protocol is MCP 2026-07-28 (<https://modelcontextprotocol.io/specification/2026-07-28>),
+//! served as a "dual-era" server (`basic/versioning`, "Backward Compatibility with
+//! Initialization-Based Versions"):
+//!
+//! - A request whose `params._meta` carries `io.modelcontextprotocol/protocolVersion` is served
+//!   statelessly by 2026-07-28: no handshake, `server/discover`, `resultType` on every result,
+//!   `ttlMs` and `cacheScope` on cacheable ones, and error -32022 for a version it does not
+//!   support.
+//! - An `initialize` request selects the legacy revisions instead, for the rest of the process:
+//!   2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05, whichever the client asks for (else
+//!   2025-11-25), then `notifications/initialized`, `ping`, `tools/list` and `tools/call`.
+//!
+//! The stdio transport: one JSON-RPC message per line, UTF-8, no batches; stdout carries
+//! protocol messages only, and the server's own messages go to stderr. It ends when stdin
+//! closes. Requests are answered one at a time, in order, so a `notifications/cancelled` always
+//! arrives after its answer and is ignored. The server never sends requests of its own (no
+//! roots, sampling or elicitation).
+//!
+//! Two tools, both built on the command line's own pipeline: `diff_graphs` (the Markdown of
+//! `kgdiff --markdown` and the counts of `--json`'s `stats`) and `write_report` (the HTML report
+//! of `-o`). Their arguments become a `kgdiff <before> <after>` command line, so the options
+//! take the values, defaults and checks of the flags of the same name; inputs keep the size
+//! limit (`KGDIFF_MAX_INPUT`), gzip and encoding handling of `read_input`, relative paths
+//! resolve against the working directory, and nothing touches the network. A failing call is a
+//! tool result with `isError`, which the agent can read and act on, not a protocol error.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use kgdiff_core::js::{Object, Value, json};
+use kgdiff_report::markdown::MARKDOWN_HUNK_LIMIT;
+use kgdiff_report::{MarkdownOptions, Painter, render_markdown};
+
+use crate::VERSION;
+use crate::args::{Command, STDIO, parse_command_line};
+use crate::commands::{read_and_diff, run_diff};
+use crate::errors::{CliResult, bug_report_url, format_error};
+use crate::inputs::{MISSING_FILE_HINT, resolve_path};
+use crate::io::{CliIo, Env, FileStat, StdinError, ViewerBundle, ViewerMissing};
+use crate::output::OutputContext;
+
+/// The protocol revision a request names in its `_meta` (MCP 2026-07-28).
+pub const PROTOCOL_VERSION: &str = "2026-07-28";
+/// The revisions with an `initialize` handshake, newest first; the first is what a client that
+/// asks for another one gets.
+pub const LEGACY_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// The longest message read: requests name files, they do not carry graphs.
+const MAX_MESSAGE_BYTES: u64 = 4 * 1024 * 1024;
+/// How long a client may cache `server/discover` and `tools/list`: the tools change only with
+/// the binary.
+const TTL_MS: usize = 3_600_000;
+
+const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+const META_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
+const META_SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
+
+const PARSE_ERROR: i32 = -32700;
+const INVALID_REQUEST: i32 = -32600;
+const METHOD_NOT_FOUND: i32 = -32601;
+const INVALID_PARAMS: i32 = -32602;
+const UNSUPPORTED_PROTOCOL_VERSION: i32 = -32022;
+
+const INSTRUCTIONS: &str = "kgdiff compares two versions of a knowledge graph file (JSON, \
+JSON-LD, Turtle, N-Triples, N-Quads, TriG, RDF/XML, OBO, GraphML, GEXF; gzip too) and names \
+merges, splits, moves and renames instead of listing triples. Keep a copy of the graph before \
+you edit it, then call diff_graphs with both files to check your change and to show the human \
+its Markdown summary; call write_report when they should look at the interactive report. \
+Relative paths resolve against the directory the server was started in.";
+
+/// A JSON-RPC error: code, message and optional data.
+struct RpcError(i32, String, Option<Value>);
+
+fn rpc_error(code: i32, message: impl Into<String>) -> RpcError {
+    RpcError(code, message.into(), None)
+}
+
+fn object<const N: usize>(entries: [(&str, Value); N]) -> Object {
+    let mut out = Object::new();
+    for (key, value) in entries {
+        out.insert(key, value);
+    }
+    out
+}
+
+fn strings(list: &[&str]) -> Value {
+    Value::Array(list.iter().map(|s| Value::from(*s)).collect())
+}
+
+fn all_versions() -> Value {
+    let mut list = vec![PROTOCOL_VERSION];
+    list.extend(LEGACY_VERSIONS);
+    strings(&list)
+}
+
+fn server_info() -> Value {
+    Value::Object(object([
+        ("name", "kgdiff".into()),
+        ("title", "kgdiff".into()),
+        ("version", VERSION.into()),
+    ]))
+}
+
+fn capabilities() -> Value {
+    Value::Object(object([("tools", Value::Object(Object::new()))]))
+}
+
+fn error_response(id: Value, RpcError(code, message, data): RpcError) -> Value {
+    let mut error = object([("code", code.into()), ("message", message.into())]);
+    if let Some(data) = data {
+        error.insert("data", data);
+    }
+    Value::Object(object([
+        ("jsonrpc", "2.0".into()),
+        ("id", id),
+        ("error", Value::Object(error)),
+    ]))
+}
+
+/// Runs the server until stdin closes: exit code 0. Fails only when stdin cannot be read.
+///
+/// # Errors
+///
+/// A system error when reading stdin fails.
+pub fn serve(io: &mut dyn CliIo) -> CliResult<u8> {
+    io.write_stderr(&format!(
+        "kgdiff {VERSION} mcp (experimental): serving MCP {PROTOCOL_VERSION} and {} on stdio until stdin closes\n",
+        LEGACY_VERSIONS[0]
+    ));
+    let mut server = Server { legacy: None };
+    loop {
+        let response = match io.read_stdin_line(MAX_MESSAGE_BYTES) {
+            Ok(None) => return Ok(0),
+            Ok(Some(line)) => server.handle_line(&line, io),
+            Err(StdinError::TooLarge) => Some(error_response(
+                Value::Null,
+                rpc_error(
+                    INVALID_REQUEST,
+                    "The message is larger than 4 MiB: requests name graph files, they do not carry them.",
+                ),
+            )),
+            Err(StdinError::Io(error)) => return Err(error.into()),
+        };
+        if let Some(response) = response {
+            let mut line = json::to_string(&response);
+            line.push('\n');
+            io.write_stdout(&line);
+        }
+    }
+}
+
+/// The state of a stdio connection: the legacy revision `initialize` chose, if any.
+struct Server {
+    legacy: Option<&'static str>,
+}
+
+impl Server {
+    /// The response to one line, `None` for a notification, a response or a blank line.
+    fn handle_line(&mut self, line: &[u8], io: &mut dyn CliIo) -> Option<Value> {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            return None;
+        }
+        let Ok(text) = std::str::from_utf8(line) else {
+            return Some(error_response(
+                Value::Null,
+                rpc_error(PARSE_ERROR, "Parse error: messages are UTF-8."),
+            ));
+        };
+        let Ok(message) = json::parse(text) else {
+            return Some(error_response(
+                Value::Null,
+                rpc_error(PARSE_ERROR, "Parse error: not a JSON value."),
+            ));
+        };
+        let Some(m) = message.as_object() else {
+            return Some(error_response(
+                Value::Null,
+                rpc_error(
+                    INVALID_REQUEST,
+                    "Expected a JSON-RPC message: an object (batches are not supported).",
+                ),
+            ));
+        };
+        let id = m.get("id").cloned();
+        let id_is_valid = match &id {
+            Some(Value::String(_)) => true,
+            Some(Value::Number(n)) => n.is_finite() && n.fract() == 0.0,
+            _ => false,
+        };
+        let reply_id = || if id_is_valid { id.clone() } else { None }.unwrap_or(Value::Null);
+        if m.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+            return Some(error_response(
+                reply_id(),
+                rpc_error(INVALID_REQUEST, "Expected \"jsonrpc\": \"2.0\"."),
+            ));
+        }
+        let Some(method) = m.get("method") else {
+            // A response: this server sends no requests, so there is nothing it could answer.
+            if m.contains_key("result") || m.contains_key("error") {
+                return None;
+            }
+            return Some(error_response(
+                reply_id(),
+                rpc_error(INVALID_REQUEST, "Expected a \"method\"."),
+            ));
+        };
+        let Some(method) = method.as_str() else {
+            return Some(error_response(
+                reply_id(),
+                rpc_error(INVALID_REQUEST, "The \"method\" is a string."),
+            ));
+        };
+        let Some(id) = id else {
+            // A notification (`notifications/initialized`, `notifications/cancelled`, …): never
+            // answered, and none needs anything done.
+            return None;
+        };
+        if !id_is_valid {
+            return Some(error_response(
+                Value::Null,
+                rpc_error(
+                    INVALID_REQUEST,
+                    "The \"id\" of a request is a string or an integer, not null.",
+                ),
+            ));
+        }
+        let params = match m.get("params") {
+            None => Object::new(),
+            Some(Value::Object(params)) => params.clone(),
+            Some(_) => {
+                return Some(error_response(
+                    id,
+                    rpc_error(INVALID_PARAMS, "The \"params\" are an object."),
+                ));
+            }
+        };
+        Some(match self.request(method, &params, io) {
+            Ok(result) => Value::Object(object([
+                ("jsonrpc", "2.0".into()),
+                ("id", id),
+                ("result", Value::Object(result)),
+            ])),
+            Err(error) => error_response(id, error),
+        })
+    }
+
+    fn request(
+        &mut self,
+        method: &str,
+        params: &Object,
+        io: &mut dyn CliIo,
+    ) -> Result<Object, RpcError> {
+        let modern = is_modern(params)?;
+        if !modern {
+            match method {
+                "initialize" => return Ok(self.initialize(params)),
+                "ping" => return Ok(Object::new()),
+                _ if self.legacy.is_none() => {
+                    return Err(rpc_error(
+                        INVALID_PARAMS,
+                        format!(
+                            "Missing params._meta[\"{META_VERSION}\"]: send it with every request \
+                             (MCP {PROTOCOL_VERSION}), or open with initialize ({} and earlier).",
+                            LEGACY_VERSIONS[0]
+                        ),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        let mut result = match method {
+            "server/discover" => discover(),
+            "tools/list" => tools_list(modern),
+            "tools/call" => call_tool(params, io)?,
+            _ => {
+                return Err(rpc_error(
+                    METHOD_NOT_FOUND,
+                    format!("Method not found: {method}."),
+                ));
+            }
+        };
+        if modern {
+            result.insert("resultType", "complete");
+            let mut meta = Object::new();
+            meta.insert(META_SERVER_INFO, server_info());
+            result.insert("_meta", meta);
+        }
+        Ok(result)
+    }
+
+    /// `initialize` (legacy): the client's revision when this server has it, else the newest
+    /// legacy one, which the client may then refuse.
+    fn initialize(&mut self, params: &Object) -> Object {
+        let requested = params.get("protocolVersion").and_then(Value::as_str);
+        let version = LEGACY_VERSIONS
+            .iter()
+            .copied()
+            .find(|v| Some(*v) == requested)
+            .unwrap_or(LEGACY_VERSIONS[0]);
+        self.legacy = Some(version);
+        object([
+            ("protocolVersion", version.into()),
+            ("capabilities", capabilities()),
+            ("serverInfo", server_info()),
+            ("instructions", INSTRUCTIONS.into()),
+        ])
+    }
+}
+
+/// Whether a request is served by 2026-07-28: it names the protocol version in its `_meta`.
+fn is_modern(params: &Object) -> Result<bool, RpcError> {
+    let meta = params.get("_meta").and_then(Value::as_object);
+    let Some(version) = meta.and_then(|m| m.get(META_VERSION)) else {
+        return Ok(false);
+    };
+    let Some(version) = version.as_str() else {
+        return Err(rpc_error(
+            INVALID_PARAMS,
+            format!("params._meta[\"{META_VERSION}\"] is a string."),
+        ));
+    };
+    if version != PROTOCOL_VERSION {
+        return Err(RpcError(
+            UNSUPPORTED_PROTOCOL_VERSION,
+            "Unsupported protocol version".to_owned(),
+            Some(Value::Object(object([
+                ("supported", all_versions()),
+                ("requested", version.into()),
+            ]))),
+        ));
+    }
+    if meta
+        .and_then(|m| m.get(META_CAPABILITIES))
+        .and_then(Value::as_object)
+        .is_none()
+    {
+        return Err(rpc_error(
+            INVALID_PARAMS,
+            format!("Missing params._meta[\"{META_CAPABILITIES}\"] (an object, may be empty)."),
+        ));
+    }
+    Ok(true)
+}
+
+fn discover() -> Object {
+    object([
+        ("supportedVersions", all_versions()),
+        ("capabilities", capabilities()),
+        ("instructions", INSTRUCTIONS.into()),
+        ("ttlMs", TTL_MS.into()),
+        ("cacheScope", "public".into()),
+    ])
+}
+
+// ─── Tools ───────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    DiffGraphs,
+    WriteReport,
+}
+
+impl Tool {
+    fn name(self) -> &'static str {
+        match self {
+            Tool::DiffGraphs => "diff_graphs",
+            Tool::WriteReport => "write_report",
+        }
+    }
+
+    fn arguments(self) -> &'static [&'static str] {
+        match self {
+            Tool::DiffGraphs => &[
+                "before",
+                "after",
+                "format",
+                "match",
+                "threshold",
+                "hierarchy",
+                "ignore_attrs",
+                "hunk_limit",
+            ],
+            Tool::WriteReport => &[
+                "before",
+                "after",
+                "format",
+                "match",
+                "threshold",
+                "hierarchy",
+                "ignore_attrs",
+                "output",
+                "title",
+            ],
+        }
+    }
+}
+
+/// The JSON Schema (2020-12, the default dialect) of a parsed JSON text: the schemas are
+/// written as JSON, which reads better than code that builds them.
+fn schema(text: &str) -> Value {
+    json::parse(text).unwrap_or_default()
+}
+
+const SHARED_PROPERTIES: &str = r#"
+    "before": {"type": "string", "minLength": 1, "description": "The graph before the change: a file path, relative to the server's working directory or absolute. Not - (stdin carries the protocol)."},
+    "after": {"type": "string", "minLength": 1, "description": "The graph after the change: a file path, as before."},
+    "format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of both files, as --format; auto (the default) detects it from the name and content."},
+    "match": {"type": "string", "enum": ["id", "auto", "similarity"], "description": "Node matching, as --match: id, auto (the default) or similarity."},
+    "threshold": {"type": "number", "minimum": 0, "maximum": 1, "description": "The similarity acceptance threshold, as --threshold (default 0.82)."},
+    "hierarchy": {"type": "array", "items": {"type": "string"}, "description": "Hierarchy predicates, as --hierarchy; they replace the defaults when given."},
+    "ignore_attrs": {"type": "array", "items": {"type": "string"}, "description": "Attributes to ignore when comparing, as --ignore-attr."}"#;
+
+fn input_schema(tool: Tool) -> Value {
+    let (extra, required) = match tool {
+        Tool::DiffGraphs => (
+            format!(
+                r#","hunk_limit": {{"type": "integer", "minimum": 0, "default": {MARKDOWN_HUNK_LIMIT}, "description": "How many hunks the Markdown lists by phase, at most (0 lists all); it says how many more there are. Default {MARKDOWN_HUNK_LIMIT}, as kgdiff --markdown."}}"#
+            ),
+            r#"["before", "after"]"#,
+        ),
+        Tool::WriteReport => (
+            r#","output": {"type": "string", "minLength": 1, "description": "The HTML file to write, as -o: relative to the server's working directory or absolute. An existing file is replaced, except the inputs."},
+    "title": {"type": "string", "description": "The report's title, as --title; by default it is made from the graphs' names."}"#
+                .to_owned(),
+            r#"["before", "after", "output"]"#,
+        ),
+    };
+    schema(&format!(
+        r#"{{"type": "object", "properties": {{{SHARED_PROPERTIES}{extra}}}, "required": {required}, "additionalProperties": false}}"#
+    ))
+}
+
+fn output_schema(tool: Tool) -> Value {
+    schema(match tool {
+        Tool::DiffGraphs => {
+            r#"{"type": "object", "properties": {
+    "identical": {"type": "boolean", "description": "Whether the graphs are the same."},
+    "hunks": {"type": "object", "properties": {"total": {"type": "integer"}, "listed": {"type": "integer"}, "omitted": {"type": "integer"}}, "required": ["total", "listed", "omitted"], "description": "The review units the diff groups the changes into, and how many the Markdown lists."},
+    "stats": {"type": "object", "description": "The stats of kgdiff --json: added, removed, modified and unchanged nodes and edges, counts before and after, changes by facet and hunks by kind."},
+    "messages": {"type": "array", "items": {"type": "string"}, "description": "Warnings about the inputs, as the command line prints them on stderr."}
+}, "required": ["identical", "hunks", "stats", "messages"]}"#
+        }
+        Tool::WriteReport => {
+            r#"{"type": "object", "properties": {
+    "path": {"type": "string", "description": "The absolute path of the report."},
+    "messages": {"type": "array", "items": {"type": "string"}, "description": "What the command line prints on stderr: warnings, and the line that names the file written."}
+}, "required": ["path", "messages"]}"#
+        }
+    })
+}
+
+fn tool_definition(tool: Tool) -> Value {
+    let (title, description, read_only) = match tool {
+        Tool::DiffGraphs => (
+            "Diff two graph files",
+            "Compare two versions of a knowledge graph file. Returns the Markdown summary of \
+             `kgdiff --markdown` (what changed, grouped into hunks: merges, splits, moves, renames, \
+             added and removed nodes and edges, watched attributes first) and the counts, with \
+             the serialized counts in a second text block. Reads the two files and writes nothing.",
+            true,
+        ),
+        Tool::WriteReport => (
+            "Write an HTML diff report",
+            "Write the self-contained interactive HTML report of two versions of a graph file, \
+             as `kgdiff <before> <after> -o <output>`, for a human to open in a browser. Returns \
+             the report's absolute path. Replaces an existing file at output, but never one of \
+             the inputs.",
+            false,
+        ),
+    };
+    let mut annotations = object([
+        ("title", title.into()),
+        ("readOnlyHint", read_only.into()),
+        ("openWorldHint", false.into()),
+    ]);
+    if !read_only {
+        annotations.insert("destructiveHint", true);
+        annotations.insert("idempotentHint", true);
+    }
+    Value::Object(object([
+        ("name", tool.name().into()),
+        ("title", title.into()),
+        ("description", description.into()),
+        ("inputSchema", input_schema(tool)),
+        ("outputSchema", output_schema(tool)),
+        ("annotations", Value::Object(annotations)),
+    ]))
+}
+
+fn tools_list(modern: bool) -> Object {
+    let mut out = object([(
+        "tools",
+        Value::Array(vec![
+            tool_definition(Tool::DiffGraphs),
+            tool_definition(Tool::WriteReport),
+        ]),
+    )]);
+    if modern {
+        out.insert("ttlMs", TTL_MS);
+        out.insert("cacheScope", "public");
+    }
+    out
+}
+
+fn text_block(text: impl Into<String>) -> Value {
+    Value::Object(object([
+        ("type", "text".into()),
+        ("text", text.into().into()),
+    ]))
+}
+
+/// `tools/call`: an unknown tool or malformed params are protocol errors; everything that goes
+/// wrong running a tool, from its arguments on, is a result with `isError`.
+fn call_tool(params: &Object, io: &mut dyn CliIo) -> Result<Object, RpcError> {
+    let Some(name) = params.get("name").and_then(Value::as_str) else {
+        return Err(rpc_error(
+            INVALID_PARAMS,
+            "tools/call needs the tool's \"name\".",
+        ));
+    };
+    let tool = match name {
+        "diff_graphs" => Tool::DiffGraphs,
+        "write_report" => Tool::WriteReport,
+        _ => {
+            return Err(rpc_error(
+                INVALID_PARAMS,
+                format!("Unknown tool: {name}. The tools are diff_graphs and write_report."),
+            ));
+        }
+    };
+    let arguments = match params.get("arguments") {
+        None => Object::new(),
+        Some(Value::Object(arguments)) => arguments.clone(),
+        Some(_) => {
+            return Err(rpc_error(
+                INVALID_PARAMS,
+                "The \"arguments\" of tools/call are an object.",
+            ));
+        }
+    };
+    let outcome = catch_unwind(AssertUnwindSafe(|| run_tool(tool, &arguments, io))).unwrap_or_else(
+        |payload| {
+            let message = payload
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "panic".to_owned());
+            Err(format!(
+                "error: Unexpected error: {message}. This is a bug in kgdiff; please report it: {}",
+                bug_report_url(VERSION, io.runtime().as_deref())
+            ))
+        },
+    );
+    Ok(match outcome {
+        Ok((texts, structured)) => object([
+            (
+                "content",
+                Value::Array(texts.into_iter().map(text_block).collect()),
+            ),
+            ("structuredContent", Value::Object(structured)),
+            ("isError", false.into()),
+        ]),
+        Err(message) => object([
+            ("content", Value::Array(vec![text_block(message)])),
+            ("isError", true.into()),
+        ]),
+    })
+}
+
+/// The text blocks and the structured content of a successful call, or the error message.
+type ToolOutcome = Result<(Vec<String>, Object), String>;
+
+fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
+    let (argv, hunk_limit) = command_line(tool, arguments)?;
+    let mut capture = Capture {
+        inner: io,
+        stderr: String::new(),
+    };
+    let outcome = match parse_command_line(&argv) {
+        Ok(Command::Diff(options)) => match tool {
+            Tool::DiffGraphs => diff_graphs(&options, hunk_limit, &mut capture),
+            Tool::WriteReport => write_report(&options, &mut capture),
+        },
+        Ok(_) => unreachable!("a command line with two positionals is a diff"),
+        Err(failure) => Err(failure),
+    };
+    let messages = capture.messages();
+    match outcome {
+        Ok((mut texts, mut structured)) => {
+            structured.insert(
+                "messages",
+                Value::Array(messages.iter().map(|m| Value::from(m.as_str())).collect()),
+            );
+            if let Some(serialized) = texts.last_mut() {
+                // The serialized structured content, for clients that do not read it.
+                *serialized = json::to_string(&Value::Object(structured.clone()));
+            }
+            Ok((texts, structured))
+        }
+        Err(failure) => {
+            // Stdin is not an option here; where relative paths start is what helps.
+            let mut text = format_error(&failure, &Painter::plain(), false, None).replace(
+                MISSING_FILE_HINT,
+                &format!(
+                    "Check the path: relative paths resolve against {}, the server's working directory.",
+                    io.cwd()
+                ),
+            );
+            for message in messages {
+                text = format!("{message}\n{text}");
+            }
+            Err(js_trim_end(&text))
+        }
+    }
+}
+
+fn js_trim_end(text: &str) -> String {
+    kgdiff_core::js::trim_end(text).to_owned()
+}
+
+/// The `kgdiff <before> <after>` command line of a tool call: every value inline (`--match=id`)
+/// and the paths after `--`, so that no argument can pass for another option.
+fn command_line(tool: Tool, arguments: &Object) -> Result<(Vec<String>, usize), String> {
+    let allowed = tool.arguments();
+    if let Some(key) = arguments.keys().find(|k| !allowed.contains(&k.as_str())) {
+        return Err(format!(
+            "error: Unknown argument \"{}\" for {}.\nhint: Expected: {}.",
+            key.as_str(),
+            tool.name(),
+            allowed.join(", ")
+        ));
+    }
+    let string = |key: &str| -> Result<Option<String>, String> {
+        match arguments.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.as_str().to_owned())),
+            Some(_) => Err(format!("error: \"{key}\" is a string.")),
+        }
+    };
+    let path = |key: &str| -> Result<String, String> {
+        match string(key)? {
+            None => Err(format!("error: Missing \"{key}\": a file path.")),
+            Some(p) if p.is_empty() => Err(format!("error: \"{key}\" is empty: pass a file path.")),
+            Some(p) if p == STDIO => Err(format!(
+                "error: \"{key}\" cannot be - here: stdin carries the protocol.\nhint: Write the graph to a file and pass its path."
+            )),
+            Some(p) => Ok(p),
+        }
+    };
+    let list = |key: &str| -> Result<Vec<String>, String> {
+        match arguments.get(key) {
+            None | Some(Value::Null) => Ok(Vec::new()),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    item.as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| format!("error: \"{key}\" is a list of strings."))
+                })
+                .collect(),
+            Some(_) => Err(format!("error: \"{key}\" is a list of strings.")),
+        }
+    };
+    let before = path("before")?;
+    let after = path("after")?;
+    let mut argv = vec!["--color=never".to_owned()];
+    if let Some(format) = string("format")? {
+        argv.push(format!("--format={format}"));
+    }
+    if let Some(strategy) = string("match")? {
+        argv.push(format!("--match={strategy}"));
+    }
+    match arguments.get("threshold") {
+        None | Some(Value::Null) => {}
+        Some(Value::Number(n)) => {
+            let mut text = String::new();
+            json::push_json_number(&mut text, *n);
+            argv.push(format!("--threshold={text}"));
+        }
+        Some(_) => return Err("error: \"threshold\" is a number from 0 to 1.".to_owned()),
+    }
+    for predicate in list("hierarchy")? {
+        argv.push(format!("--hierarchy={predicate}"));
+    }
+    for key in list("ignore_attrs")? {
+        argv.push(format!("--ignore-attr={key}"));
+    }
+    let mut hunk_limit = MARKDOWN_HUNK_LIMIT;
+    match tool {
+        Tool::DiffGraphs => match arguments.get("hunk_limit") {
+            None | Some(Value::Null) => {}
+            Some(Value::Number(n)) if *n >= 0.0 && n.fract() == 0.0 && n.is_finite() => {
+                hunk_limit = kgdiff_core::util::f64_to_count(*n);
+            }
+            Some(_) => {
+                return Err(
+                    "error: \"hunk_limit\" is a whole number, 0 or more (0 lists all).".to_owned(),
+                );
+            }
+        },
+        Tool::WriteReport => {
+            argv.push(format!("--html={}", path("output")?));
+            if let Some(title) = string("title")? {
+                argv.push(format!("--title={title}"));
+            }
+        }
+    }
+    argv.extend(["--".to_owned(), before, after]);
+    Ok((argv, hunk_limit))
+}
+
+fn diff_graphs(
+    options: &crate::args::DiffCommandOptions,
+    hunk_limit: usize,
+    io: &mut Capture<'_>,
+) -> CliResult<(Vec<String>, Object)> {
+    let ctx = OutputContext::new(io, &options.common);
+    let run = read_and_diff(options, &ctx, io)?;
+    let generator = format!("kgdiff {VERSION}");
+    let mut markdown = MarkdownOptions::new(ctx.locale, &run.title, &generator);
+    markdown.watch = options.watch_attrs.as_deref();
+    markdown.hunk_limit = hunk_limit;
+    let text = render_markdown(&run.result, &markdown)?;
+    let total = run.result.hunks.len();
+    let listed = if hunk_limit == 0 {
+        total
+    } else {
+        total.min(hunk_limit)
+    };
+    let structured = object([
+        ("identical", run.result.stats.identical.into()),
+        (
+            "hunks",
+            Value::Object(object([
+                ("total", total.into()),
+                ("listed", listed.into()),
+                ("omitted", (total - listed).into()),
+            ])),
+        ),
+        ("stats", run.result.stats.to_value()),
+    ]);
+    // The second block becomes the serialized structured content.
+    Ok((vec![text, String::new()], structured))
+}
+
+fn write_report(
+    options: &crate::args::DiffCommandOptions,
+    io: &mut Capture<'_>,
+) -> CliResult<(Vec<String>, Object)> {
+    run_diff(options, io)?;
+    let output = options.html.as_deref().unwrap_or_default();
+    let path = resolve_path(io, output);
+    let text = format!("Wrote the report to {path}.");
+    let structured = object([("path", path.into())]);
+    Ok((vec![text, String::new()], structured))
+}
+
+// ─── The process a tool sees ─────────────────────────────────────────────────
+
+/// The server's [`CliIo`] for a tool call: files, environment and clock as they are, stdout
+/// dropped and stderr captured (stdout belongs to the protocol), no terminal, no stdin, nothing opened.
+struct Capture<'a> {
+    inner: &'a mut dyn CliIo,
+    stderr: String,
+}
+
+impl Capture<'_> {
+    /// What the command wrote on stderr, line by line.
+    fn messages(&self) -> Vec<String> {
+        self.stderr
+            .lines()
+            .map(kgdiff_core::js::trim_end)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+impl Env for Capture<'_> {
+    fn var(&self, name: &str) -> Option<String> {
+        self.inner.var(name)
+    }
+}
+
+impl CliIo for Capture<'_> {
+    /// The text summary `-o` prints too: the tool's result says what it needs.
+    fn write_stdout(&mut self, _text: &str) {}
+    fn write_stderr(&mut self, text: &str) {
+        self.stderr.push_str(text);
+    }
+    fn read_stdin(&mut self, _max_bytes: u64) -> Result<Vec<u8>, StdinError> {
+        Err(StdinError::Io(std::io::Error::other(
+            "stdin carries the MCP protocol",
+        )))
+    }
+    fn read_file(&mut self, path: &str) -> std::io::Result<Vec<u8>> {
+        self.inner.read_file(path)
+    }
+    fn write_file(&mut self, path: &str, data: &[u8]) -> std::io::Result<()> {
+        self.inner.write_file(path, data)
+    }
+    fn stat(&mut self, path: &str) -> std::io::Result<Option<FileStat>> {
+        self.inner.stat(path)
+    }
+    fn realpath(&mut self, path: &str) -> std::io::Result<String> {
+        self.inner.realpath(path)
+    }
+    fn cwd(&self) -> String {
+        self.inner.cwd()
+    }
+    fn is_tty(&self) -> bool {
+        false
+    }
+    fn stderr_is_tty(&self) -> bool {
+        false
+    }
+    fn stdin_is_tty(&self) -> bool {
+        false
+    }
+    fn columns(&self) -> Option<f64> {
+        None
+    }
+    fn runtime(&self) -> Option<String> {
+        self.inner.runtime()
+    }
+    fn now(&mut self) -> std::io::Result<String> {
+        self.inner.now()
+    }
+    fn make_temp_dir(&mut self) -> std::io::Result<String> {
+        self.inner.make_temp_dir()
+    }
+    fn open_file(&mut self, _path: &str) -> std::io::Result<()> {
+        Err(std::io::Error::other("kgdiff mcp opens nothing"))
+    }
+    fn viewer_bundle(
+        &mut self,
+        part: ViewerBundle,
+    ) -> Result<std::borrow::Cow<'static, str>, ViewerMissing> {
+        self.inner.viewer_bundle(part)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_call_becomes_a_command_line_no_argument_can_hijack() {
+        let mut arguments = Object::new();
+        arguments.insert("before", "--json");
+        arguments.insert("after", "b.json");
+        arguments.insert("match", "id");
+        arguments.insert("threshold", 0.9);
+        arguments.insert("ignore_attrs", vec![Value::from("x"), Value::from("y")]);
+        let (argv, limit) = command_line(Tool::DiffGraphs, &arguments).unwrap_or_default();
+        assert_eq!(
+            argv,
+            [
+                "--color=never",
+                "--match=id",
+                "--threshold=0.9",
+                "--ignore-attr=x",
+                "--ignore-attr=y",
+                "--",
+                "--json",
+                "b.json"
+            ]
+        );
+        assert_eq!(limit, MARKDOWN_HUNK_LIMIT);
+    }
+
+    #[test]
+    fn the_schemas_are_json() {
+        for tool in [Tool::DiffGraphs, Tool::WriteReport] {
+            assert!(input_schema(tool).as_object().is_some());
+            assert!(output_schema(tool).as_object().is_some());
+            let properties = input_schema(tool)
+                .get("properties")
+                .and_then(Value::as_object)
+                .map(|p| p.keys().map(|k| k.as_str().to_owned()).collect::<Vec<_>>())
+                .unwrap_or_default();
+            assert_eq!(properties, tool.arguments());
+        }
+    }
+}

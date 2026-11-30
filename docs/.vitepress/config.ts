@@ -60,6 +60,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
       { text: 'Embed in a Rust application', link: '/docs/guide/embedding' },
       { text: 'Browse a graph with G6', link: '/docs/guide/g6' },
       { text: 'Deltas: apply and invert', link: '/docs/guide/deltas' },
+      { text: "Review an agent's graph edits", link: '/docs/guide/agent-review' },
     ],
   },
   {
@@ -109,6 +110,7 @@ const zhSidebar: DefaultTheme.SidebarItem[] = [
       { text: '在 Rust 应用中嵌入', link: '/docs/zh/guide/embedding' },
       { text: '用 G6 浏览单张图', link: '/docs/zh/guide/g6' },
       { text: '增量：应用与反向', link: '/docs/zh/guide/deltas' },
+      { text: '审阅 Agent 对图谱的修改', link: '/docs/zh/guide/agent-review' },
     ],
   },
   {

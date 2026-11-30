@@ -509,9 +509,15 @@ mod in_the_shells {
         assert_eq!(complete(&["g"]), expect(&["graph.json"]));
         assert_eq!(complete(&["graph.json", "ap"]), expect(&[]));
         assert_eq!(complete(&["apply", "--no"]), expect(&["--no-strict"]));
-        assert_eq!(complete(&["help", ""]), expect(&["apply", "completion"]));
+        assert_eq!(
+            complete(&["help", ""]),
+            expect(&["apply", "completion", "mcp"])
+        );
         assert_eq!(complete(&["help", "apply", ""]), expect(&[]));
         assert_eq!(complete(&["completion", "z"]), expect(&["zsh"]));
+        assert_eq!(complete(&["m"]), expect(&["mcp"]));
+        assert_eq!(complete(&["mcp", ""]), expect(&[]));
+        assert_eq!(complete(&["mcp", "--h"]), expect(&["--help"]));
     }
 
     /// What fish offers for a command line (`complete -C`), with the script loaded. fish also

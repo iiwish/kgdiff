@@ -40,6 +40,7 @@ fn dispatch(argv: &[String], io: &mut dyn CliIo) -> CliResult<u8> {
             io.write_stdout(&completion_script(shell));
             Ok(0)
         }
+        Command::Mcp => crate::mcp::serve(io),
     }
 }
 

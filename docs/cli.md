@@ -29,7 +29,8 @@ cargo install kgdiff                 # Rust
 kgdiff <before> <after> [options]
 kgdiff apply <graph> <delta> [-o <file>] [--no-strict [--verbose]] [--verify-target] [--allow-empty]
 kgdiff completion <bash|zsh|fish>
-kgdiff --help | --version | help [apply|completion]
+kgdiff mcp
+kgdiff --help | --version | help [apply|completion|mcp]
 ```
 
 `<before>` / `<after>` are file paths, or `-` for stdin (one side at most). An empty input
@@ -170,10 +171,23 @@ The scripts complete the options (long and short), the values of the options tha
 fixed set (`--format`, `--before-format`, `--after-format`, `--match`, `--edge-identity`,
 `--theme`, `--mode`, `--scope`, `--color`, `--locale`), file names for the two graphs and for the
 options that take a file, and the `apply`, `help` and `completion` commands with their own
-options. They are generated from the same tables the command line is parsed with, so they list
-exactly the options of the version that printed them. `apply`, `help` and `completion` are
-commands only as the first argument: to compare a file with one of these names, write it as a
-path (`./completion`).
+options, and `mcp`. They are generated from the same tables the command line is parsed with, so
+they list exactly the options of the version that printed them. `apply`, `help`, `completion`
+and `mcp` are commands only as the first argument: to compare a file with one of these names,
+write it as a path (`./completion`).
+
+### MCP server (experimental)
+
+`kgdiff mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io/) on stdin and
+stdout, for an AI agent to review the graph edits it makes. An MCP client starts it; it takes no
+arguments and exits when its stdin closes. Its two tools run the pipeline of this page:
+`diff_graphs` returns the Markdown of `--markdown` and the `stats` of `--json`, with at most
+`hunk_limit` hunks listed (default 100), and `write_report` writes the report of `-o` and
+returns its path. Both take `before` and `after` as file paths and the options `format`,
+`match`, `threshold`, `hierarchy` and `ignore_attrs`, with the values of the flags of the same
+name. Relative paths resolve against the server's working directory, `KGDIFF_MAX_INPUT` applies,
+and nothing is fetched from the network. Setup for Claude Code and other clients:
+[Review an agent's graph edits](guide/agent-review.md).
 
 ## Terminal summary
 

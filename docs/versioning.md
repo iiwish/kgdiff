@@ -106,6 +106,9 @@ The KGCL export is experimental as well: the output of `--kgcl` and `kgdiff_repo
 `render_kgcl`, `KgclOptions` and `Kgcl` (the `kgcl` module). Which changes become which KGCL
 command, and which become comments, may change in a minor release until OBO tooling has used it.
 
+`kgdiff mcp`, the MCP server, is experimental: its tools, their arguments and their results may
+change in a minor release until agents have used it for a while.
+
 ## Platforms
 
 - **Node.js**: the lines `engines` lists (22 and later), each tested in CI.

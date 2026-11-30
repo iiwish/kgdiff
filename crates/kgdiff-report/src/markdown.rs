@@ -196,6 +196,9 @@ pub struct MarkdownOptions<'a> {
     pub generator: &'a str,
     /// Watched attribute keys; `None` for the default definitions.
     pub watch: Option<&'a [String]>,
+    /// How many hunks the sections by phase list, at most; the summary says how many more there
+    /// are. 0 lists all. [`MARKDOWN_HUNK_LIMIT`] unless set.
+    pub hunk_limit: usize,
 }
 
 impl<'a> MarkdownOptions<'a> {
@@ -206,6 +209,7 @@ impl<'a> MarkdownOptions<'a> {
             title,
             generator,
             watch: None,
+            hunk_limit: MARKDOWN_HUNK_LIMIT,
         }
     }
 }
@@ -293,7 +297,12 @@ pub fn render_markdown(
             options.locale,
             &item,
         )?);
-        let mut budget = MARKDOWN_HUNK_LIMIT;
+        let limit = if options.hunk_limit == 0 {
+            usize::MAX
+        } else {
+            options.hunk_limit
+        };
+        let mut budget = limit;
         let open = if ov.hunks <= OPEN_THRESHOLD {
             " open"
         } else {
@@ -319,10 +328,10 @@ pub fn render_markdown(
             out.push("</details>".to_owned());
             out.push(String::new());
         }
-        if ov.hunks > MARKDOWN_HUNK_LIMIT {
+        if ov.hunks > limit {
             out.push(format!(
                 "*{}*",
-                escape_markdown(&m.markdown_more(ov.hunks - MARKDOWN_HUNK_LIMIT))
+                escape_markdown(&m.markdown_more(ov.hunks - limit))
             ));
             out.push(String::new());
         }

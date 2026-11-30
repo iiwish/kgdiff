@@ -7,7 +7,7 @@ function __kgdiff_command
     set -l tokens (commandline -opc)
     if test (count $tokens) -ge 2
         switch $tokens[2]
-            case apply help completion
+            case apply help completion mcp
                 echo $tokens[2]
                 return
         end
@@ -32,10 +32,12 @@ complete -c kgdiff -e
 complete -c kgdiff -n __kgdiff_first -a apply -d 'Apply a delta to a graph'
 complete -c kgdiff -n __kgdiff_first -a help -d 'Show help'
 complete -c kgdiff -n __kgdiff_first -a completion -d 'Print a shell completion script'
+complete -c kgdiff -n __kgdiff_first -a mcp -d 'Serve MCP on stdio for AI agents (experimental)'
 complete -c kgdiff -n '__kgdiff_in help' -f
-complete -c kgdiff -n '__kgdiff_in help; and __kgdiff_second' -a 'apply completion'
+complete -c kgdiff -n '__kgdiff_in help; and __kgdiff_second' -a 'apply completion mcp'
 complete -c kgdiff -n '__kgdiff_in completion' -f
 complete -c kgdiff -n '__kgdiff_in completion; and __kgdiff_second' -a 'bash zsh fish'
+complete -c kgdiff -n '__kgdiff_in mcp' -f
 
 complete -c kgdiff -n '__kgdiff_in diff' -l help -s h -d 'Show this help'
 complete -c kgdiff -n '__kgdiff_in diff' -l version -s v -d 'Show the version'
@@ -92,3 +94,6 @@ complete -c kgdiff -n '__kgdiff_in help' -l color -x -a 'auto always never' -d '
 
 complete -c kgdiff -n '__kgdiff_in completion' -l help -s h -d 'Show this help'
 complete -c kgdiff -n '__kgdiff_in completion' -l color -x -a 'auto always never' -d 'auto, always, never'
+
+complete -c kgdiff -n '__kgdiff_in mcp' -l help -s h -d 'Show this help'
+complete -c kgdiff -n '__kgdiff_in mcp' -l color -x -a 'auto always never' -d 'auto, always, never (for this help)'
