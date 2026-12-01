@@ -11,10 +11,13 @@ breaks the API, or that changes what kgdiff writes for an input it already reads
 next minor (0.13). Patch releases come on Tuesdays, and on Thursdays when a fix that users run into or an
 addition a host is waiting for is ready ([Releasing](releasing.md#day-to-day)).
 
-Last reviewed 2026-11-24, after 0.12.4.
+Last reviewed 2026-12-01, after 0.12.5.
 
 ## Released
 
+- **0.12.5** (2026-12-01): `kgdiff mcp`, an MCP server for an agent to review the graph edits
+  it makes (experimental), and a guide to comparing two Microsoft GraphRAG runs
+  ([release notes](https://github.com/iiwish/kgdiff/releases/tag/v0.12.5)).
 - **0.12.4** (2026-11-24): `--kgcl`, the changes as KGCL commands (experimental); outputs to
   `/dev/null` and other files that are not regular files; in `@kgdiff/scene`, a later report's
   unknown node shape passed over and a hidden edge's color that parses
@@ -44,8 +47,10 @@ Last reviewed 2026-11-24, after 0.12.4.
 - **Two outputs to `/dev/null` in one run** (`--json /dev/null --delta /dev/null`) are refused as
   two outputs to one file; one output there works.
 - **`kgdiff mcp`, after its first release** (#13, experimental): the client of the MCP
-  TypeScript SDK (1.29.0, MCP 2025-11-25) called both tools after an `initialize` handshake. No
-  client has called it by MCP 2026-07-28, without a handshake: only the tests have. Not done:
+  TypeScript SDK (1.29.0, MCP 2025-11-25) called both tools after an `initialize` handshake, also
+  with the server started from the published package (`npx -y @kgdiff/cli@0.12.5 mcp`). No
+  client has called it by MCP 2026-07-28, without a handshake: only the tests have. The guide's
+  `claude mcp add` and Cursor snippets were not run. Not done:
   the client's roots (paths resolve against the working directory), inline graph text with a
   `format`, `list_changes`, and any tool that writes a graph.
 - **Native binaries on GitHub releases and a Homebrew formula.** The workflow is ready
