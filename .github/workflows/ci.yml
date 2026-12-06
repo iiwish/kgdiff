@@ -150,7 +150,7 @@ jobs:
           persist-credentials: false
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-deny@0.20.2
       - run: cargo deny --locked check
@@ -308,7 +308,7 @@ jobs:
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-semver-checks@0.51.0
       - name: Check the published crates against their last release
