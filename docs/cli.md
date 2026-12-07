@@ -332,7 +332,6 @@ not run OAK.
 | synonym (alias) added                  | `create [exact\|narrow\|broad\|related] synonym 'a' for X`      |
 | synonym removed                        | `remove synonym 'a' for X`                                      |
 | deprecated (with one new `replacedBy`) | `obsolete X [with replacement Y]`                               |
-| no longer deprecated                   | `unobsolete X`                                                  |
 | definition added                       | `add definition 'd' to X`                                       |
 | definition changed                     | `change definition of X from 'a' to 'b'`                        |
 | definition removed                     | `remove definition for X`                                       |
@@ -341,7 +340,9 @@ not run OAK.
 Definitions are the attributes `def` (OBO), `definition`, `IAO:0000115` and `skos:definition`.
 A move (one parent replaced by another) is its `delete edge S P OLD` and `create edge S P NEW`,
 not KGCL's `move`: OAK's simpleobo implementation only logs a warning for a move and changes
-nothing, and its SQL implementation raises `NotImplementedError`.
+nothing, and its SQL implementation raises `NotImplementedError`. A node that is no longer
+deprecated is a comment, not KGCL's `unobsolete X`: no implementation of OAK 0.7.5 applies it,
+and with simpleobo `runoak apply` stops there with a `NotImplementedError` and writes nothing.
 
 KGCL cannot change an id. An id change is a comment, and every command names a node by its id
 in the before file, the file the commands apply to: after `A:1` became `A:2`, the label change

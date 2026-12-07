@@ -22,13 +22,18 @@
 //! | `edge.add` / `edge.remove`                               | `create edge S P O` / `delete edge S P O`           |
 //! | `node.set label`                                         | `rename X from 'old' to 'new'`                      |
 //! | `node.set aliases`                                       | `create [exact…] synonym 'a' for X` / `remove synonym 'a' for X` |
-//! | `node.set deprecated` (with one new `replacedBy`)        | `obsolete X [with replacement Y]` / `unobsolete X`  |
+//! | `node.set deprecated` to true (with one new `replacedBy`) | `obsolete X [with replacement Y]`                   |
 //! | a definition attribute (`def`, `IAO:0000115`, …)         | `add definition` / `change definition` / `remove definition` |
 //! | `node.set types`, with [`KgclOptions::rdf_types`]        | `create edge X rdf:type T` / `delete edge X rdf:type T` |
 //!
 //! A move (one parent replaced by another) is its `delete edge` and its `create edge`, not KGCL's
 //! `move`: OAK's simpleobo implementation only logs a warning for a `NodeMove`, and its sqldb
 //! implementation does not implement it.
+//!
+//! A node that is no longer deprecated is a comment, not KGCL's `unobsolete X`: no implementation
+//! of OAK 0.7.5 handles a `NodeUnobsoletion` when it applies changes (simpleobo, sqldb, pronto and
+//! funowl do not name it there), and with simpleobo `runoak apply` raises `NotImplementedError`
+//! at it and writes nothing.
 //!
 //! KGCL cannot change an id, so the id changes are not exported (each is a comment), and every
 //! command names a node by its id in the before file, the file the commands apply to: after
@@ -581,6 +586,8 @@ const NO_ATTR: &str = "no KGCL command for an attribute change";
 const NO_EDGE_LABEL: &str = "no KGCL command for an edge label change";
 const NO_EDGE_ATTR: &str = "no KGCL command for an edge attribute change";
 const NO_TYPES: &str = "no KGCL command for a type change";
+const NO_UNOBSOLETE: &str =
+    "OAK applies no unobsolete (runoak apply stops at it); set the node not obsolete by hand";
 const NO_REPLACES: &str = "no KGCL command for a replaces change";
 const NO_REPLACED_BY: &str = "no KGCL command for a replacedBy change without obsoletion";
 const NO_ADD_LABEL: &str = "no KGCL command for giving a node without a label one";
@@ -902,7 +909,8 @@ impl<'a> Writer<'a> {
                                 None => self.command(format!("obsolete {x}")),
                             }
                         } else {
-                            self.command(format!("unobsolete {x}"));
+                            // `unobsolete X` parses, but no implementation of OAK applies it.
+                            self.comment(Kind::Unexported, NO_UNOBSOLETE, whole());
                         }
                     }
                     NodeField::Replaces => self.comment(Kind::Unexported, NO_REPLACES, whole()),

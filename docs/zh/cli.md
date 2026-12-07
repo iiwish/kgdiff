@@ -215,13 +215,12 @@ runoak -i simpleobo:mhd-2026-09.obo apply --no-expand --changes-input changes.kg
 | 新增同义词（别名）              | `create [exact\|narrow\|broad\|related] synonym 'a' for X` |
 | 删除同义词                      | `remove synonym 'a' for X`                                 |
 | 废弃（带一个新的 `replacedBy`） | `obsolete X [with replacement Y]`                          |
-| 取消废弃                        | `unobsolete X`                                             |
 | 新增定义                        | `add definition 'd' to X`                                  |
 | 修改定义                        | `change definition of X from 'a' to 'b'`                   |
 | 删除定义                        | `remove definition for X`                                  |
 | 新增 / 删除类型（RDF 输入）     | `create edge X rdf:type T` / `delete edge X rdf:type T`    |
 
-定义指的是属性 `def`（OBO）、`definition`、`IAO:0000115` 和 `skos:definition`。迁移（一个父节点换成另一个）写成它的 `delete edge S P OLD` 和 `create edge S P NEW`，不用 KGCL 的 `move`：OAK 的 simpleobo 实现遇到 move 只记一条警告、什么也不改，SQL 实现则直接抛出 `NotImplementedError`。
+定义指的是属性 `def`（OBO）、`definition`、`IAO:0000115` 和 `skos:definition`。迁移（一个父节点换成另一个）写成它的 `delete edge S P OLD` 和 `create edge S P NEW`，不用 KGCL 的 `move`：OAK 的 simpleobo 实现遇到 move 只记一条警告、什么也不改，SQL 实现则直接抛出 `NotImplementedError`。不再废弃的节点写成注释，不用 KGCL 的 `unobsolete X`：OAK 0.7.5 的各个实现都不能应用它，simpleobo 下 `runoak apply` 会在这一条抛出 `NotImplementedError`，什么也不写。
 
 KGCL 不能改 id。id 改变写成注释，所有命令都用节点在旧版文件（命令要应用的那个文件）里的 id 指称它：`A:1` 改成 `A:2` 之后，标签改动写成 `rename A:1 …`。如果某个新节点占用了一个改过 id 的节点的旧 id，它就无法这样指称，它的改动写成注释。
 
