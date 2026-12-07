@@ -267,12 +267,12 @@ kgdiff 不对 OWL 公理做推理：需要公理级审阅时，可以和 `robot 
 
 ## 文档
 
-|          |                                                                                                                                                                                                                                                                                       |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **入门** | [kgdiff 是什么？](docs/zh/index.md) · [快速开始](docs/zh/getting-started.md) · [常见问题](docs/zh/faq.md)                                                                                                                                                                             |
+|          |                                                                                                                                                                                                                                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **入门** | [kgdiff 是什么？](docs/zh/index.md) · [快速开始](docs/zh/getting-started.md) · [常见问题](docs/zh/faq.md)                                                                                                                                                                                                                      |
 | **指南** | [CI](docs/zh/guide/ci.md) · [git](docs/zh/guide/git.md) · [本体](docs/zh/guide/ontologies.md) · [LLM 图谱](docs/zh/guide/llm-graphs.md) · [匹配](docs/zh/guide/matching.md) · [查看器](docs/zh/guide/viewer.md) · [库](docs/zh/guide/library.md) · [Rust](docs/zh/guide/embedding.md) · [Agent](docs/zh/guide/agent-review.md) |
-| **参考** | [命令行](docs/zh/cli.md) · [格式](docs/zh/formats.md) · [查看器 API](docs/zh/interaction.md) · [查看器元素](docs/zh/viewer-elements.md) · [增量格式](docs/zh/delta-format.md)                                                                                                         |
-| **原理** | [Architecture](docs/architecture.md) · [Algorithms](docs/algorithms.md) · [Visual language](docs/visual-language.md) · [RFCs](docs/rfcs)（英文）                                                                                                                                      |
+| **参考** | [命令行](docs/zh/cli.md) · [格式](docs/zh/formats.md) · [查看器 API](docs/zh/interaction.md) · [查看器元素](docs/zh/viewer-elements.md) · [增量格式](docs/zh/delta-format.md)                                                                                                                                                  |
+| **原理** | [Architecture](docs/architecture.md) · [Algorithms](docs/algorithms.md) · [Visual language](docs/visual-language.md) · [RFCs](docs/rfcs)（英文）                                                                                                                                                                               |
 
 中英文文档都发布在 [iiwish.github.io/kgdiff/docs/zh](https://iiwish.github.io/kgdiff/docs/zh/)。
 
