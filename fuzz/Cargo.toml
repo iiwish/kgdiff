@@ -1,4 +1,5 @@
-# Fuzz targets for the inputs kgdiff reads from untrusted files (cargo-fuzz, needs nightly).
+# Fuzz targets for the inputs kgdiff reads from untrusted files and from an MCP client (cargo-fuzz,
+# needs nightly).
 # Not a member of the root workspace: `cargo build` and `cargo test --workspace` never touch it.
 # See "Fuzzing" in CONTRIBUTING.md.
 [package]
@@ -14,6 +15,9 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 kgdiff-core = { path = "../crates/kgdiff-core" }
 kgdiff-formats = { path = "../crates/kgdiff-formats" }
+# The MCP server (`mcp_session`). Without its default `embed-viewer` feature: the target injects
+# a stand-in viewer bundle through `MemoryIo`, so it builds without `pnpm build:viewer-assets`.
+kgdiff = { path = "../crates/kgdiff", default-features = false }
 
 [workspace]
 
@@ -62,6 +66,13 @@ bench = false
 [[bin]]
 name = "diff"
 path = "fuzz_targets/diff.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mcp_session"
+path = "fuzz_targets/mcp_session.rs"
 test = false
 doc = false
 bench = false

@@ -52,4 +52,38 @@ for before in $(find conformance/cases -name before.json -size -"${max}"c | LC_A
   mkdir -p "$out/diff"
   { cat "$before"; printf '\0'; cat "$after"; } >"$out/diff/$(printf '%s' "$before" | tr '/' '_')"
 done
+# Sessions for mcp_session: what a client writes on stdin, one message per line. The files they
+# name (a.json, b.json, a.ttl, b.nt, a.obo, b.obo) are the ones the target puts in memory.
+session() { # session <name> <line>…
+  local name=$1
+  shift
+  mkdir -p "$out/mcp_session"
+  printf '%s\n' "$@" >"$out/mcp_session/$name"
+}
+init='{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"seed","version":"1"}}}'
+initialized='{"jsonrpc":"2.0","method":"notifications/initialized"}'
+meta='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}'
+session legacy-handshake "$init" "$initialized" \
+  '{"jsonrpc":"2.0","id":1,"method":"ping"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+session legacy-diff-json "$init" "$initialized" \
+  '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"diff_graphs","arguments":{"before":"a.json","after":"b.json","match":"auto","threshold":0.8,"hierarchy":["subClassOf"],"ignore_attrs":["updated"],"hunk_limit":2}}}'
+session legacy-report-rdf "$init" "$initialized" \
+  '{"jsonrpc":"2.0","id":"r","method":"tools/call","params":{"name":"write_report","arguments":{"before":"a.ttl","after":"b.nt","output":"out/report.html","title":"Review"}}}'
+session modern-discover-list \
+  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{$meta}}" \
+  "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{$meta}}"
+session modern-tools \
+  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{$meta,\"name\":\"diff_graphs\",\"arguments\":{\"before\":\"a.obo\",\"after\":\"b.obo\",\"format\":\"obo\"}}}" \
+  "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{$meta,\"name\":\"write_report\",\"arguments\":{\"before\":\"a.json\",\"after\":\"b.json\",\"output\":\"report.html\"}}}"
+session errors "$init" \
+  '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write_report","arguments":{"before":"a.json","after":"b.json","output":"a.json"}}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"diff_graphs","arguments":{"before":"missing.json","after":"-","extra":1}}}' \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nope"}}' \
+  '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2099-01-01"}}}' \
+  '{"jsonrpc":"2.0","id":null,"method":"ping"}' \
+  '[{"jsonrpc":"2.0","id":5,"method":"ping"}]' \
+  '{"jsonrpc":"2.0","id":6,"result":{}}' \
+  'not json'
+
 find "$out" -type f | wc -l | xargs echo "seeds:"

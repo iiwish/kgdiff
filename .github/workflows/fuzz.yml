@@ -1,9 +1,9 @@
 name: Fuzz
 
 # The cargo-fuzz targets of fuzz/ (see "Fuzzing" in CONTRIBUTING.md): every input kgdiff reads from
-# an untrusted file, run for a fixed time each. A crash, hang or out-of-memory fails the target's
-# job and uploads the input that triggered it as an artifact. Not part of CI: it runs weekly and
-# by hand.
+# an untrusted file, and the messages `kgdiff mcp` reads from its client, run for a fixed time
+# each. A crash, hang or out-of-memory fails the target's job and uploads the input that
+# triggered it as an artifact. Not part of CI: it runs weekly and by hand.
 on:
   workflow_dispatch:
     inputs:
@@ -33,6 +33,7 @@ jobs:
           - unpack_diff_json
           - delta
           - diff
+          - mcp_session
     env:
       CARGO_TERM_COLOR: always
       # parse_graph is the widest target (eight formats and their readers): twice the time.
