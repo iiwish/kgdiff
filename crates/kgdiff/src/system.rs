@@ -117,7 +117,36 @@ fn random_name(len: usize) -> String {
 /// character device such as `/dev/null`, a FIFO, a socket. Renaming over one is refused or
 /// would replace the device node, so it is written in place.
 fn is_special_file(path: &str) -> bool {
-    fs::metadata(path).is_ok_and(|m| !m.is_file() && !m.is_dir())
+    fs::metadata(path).is_ok_and(|m| !m.is_file() && !m.is_dir()) || is_windows_device(path)
+}
+
+/// Whether `path` is a device or a pipe on Windows (`NUL`, `CON`, `\\.\pipe\…`). Windows
+/// refuses to say more about one: `fs::metadata` fails with "Incorrect function" and
+/// `fs::canonicalize` with "The parameter is incorrect", though it opens and takes what is
+/// written. A device has such a name in every directory (`C:\out\NUL` is `NUL`).
+#[cfg(windows)]
+fn is_windows_device(path: &str) -> bool {
+    winapi_util::Handle::from_path_any(path)
+        .and_then(|handle| winapi_util::file::typ(&handle))
+        .is_ok_and(|kind| kind.is_char() || kind.is_pipe())
+}
+
+#[cfg(not(windows))]
+fn is_windows_device(_path: &str) -> bool {
+    false
+}
+
+/// What [`CliIo::stat`] says of a Windows device, which has no volume, index or size: an
+/// identity no file has, the same for one name however its path is written.
+fn windows_device_stat(path: &str) -> FileStat {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    paths::basename(path).to_ascii_uppercase().hash(&mut hasher);
+    FileStat {
+        dev: u64::MAX,
+        ino: hasher.finish(),
+        size: 0,
+    }
 }
 
 /// Atomic replace: write `.<name>.<random>.tmp` next to `path` (created exclusively), copy the
@@ -277,12 +306,16 @@ impl CliIo for SystemIo {
             Err(error) if matches!(system_error_code(&error), Some("ENOENT" | "ENOTDIR")) => {
                 Ok(None)
             }
+            Err(_) if is_windows_device(path) => Ok(Some(windows_device_stat(path))),
             Err(error) => Err(error),
         }
     }
 
     fn realpath(&mut self, path: &str) -> io::Result<String> {
-        fs::canonicalize(path).map(display_path)
+        match fs::canonicalize(path) {
+            Err(_) if is_windows_device(path) => Ok(path.to_owned()),
+            other => other.map(display_path),
+        }
     }
 
     fn cwd(&self) -> String {

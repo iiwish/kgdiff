@@ -50,7 +50,6 @@ Last reviewed 2026-12-07, after 0.12.6.
   since 0.12.6. pronto applied them one way and stops at `delete X` the other. Not tried: sqldb
   and the rest of OAK's implementations, a large ontology, OWL inputs. Attribute
   changes that `change annotation` could carry are comments; there is no `toKgcl` in JavaScript.
-- **`NUL` as an output on Windows** is untested: `-o /dev/null` works on Unix since 0.12.4.
 - **Two outputs to `/dev/null` in one run** (`--json /dev/null --delta /dev/null`) are refused as
   two outputs to one file; one output there works.
 - **`kgdiff mcp`, after its first release** (#13, experimental): the client of the MCP
