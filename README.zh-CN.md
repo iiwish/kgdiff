@@ -162,7 +162,7 @@ for (const hunk of result.hunks) console.log(formatHunk(hunk, result, 'zh-CN').t
 }
 ```
 
-`kgdiff mcp`（实验性，0.12.5 起）是一个走标准输入输出的 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。修改图谱文件的 Agent 调用 `diff_graphs` 读自己改了什么，拿到的是 `kgdiff --markdown` 的 Markdown 摘要，长度有上限；调用 `write_report` 给你留一份交互式报告。上面这一项就是 MCP 客户端配置文件（`.mcp.json`、`.cursor/mcp.json`）里要写的内容；服务器不发任何网络请求，除了写报告，两个工具都只读。详见[审阅 Agent 对图谱的修改](docs/zh/guide/agent-review.md)。
+`kgdiff mcp`（实验性，0.12.5 起）是一个走标准输入输出的 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。修改图谱文件的 Agent 调用 `diff_graphs` 读自己改了什么，拿到的是 `kgdiff --markdown` 的 Markdown 摘要，长度有上限；改动大时调用 `list_changes` 分页读 `--json` 里的变更组；调用 `write_report` 给你留一份交互式报告。图谱可以是文件，较小的也可以直接以文本放在调用里。上面这一项就是 MCP 客户端配置文件（`.mcp.json`、`.cursor/mcp.json`）里要写的内容；服务器不发任何网络请求，除了写报告，工具都只读。详见[审阅 Agent 对图谱的修改](docs/zh/guide/agent-review.md)。
 
 ## 能识别哪些变化
 

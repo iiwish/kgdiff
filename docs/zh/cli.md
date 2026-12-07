@@ -133,7 +133,7 @@ kgdiff completion fish > ~/.config/fish/completions/kgdiff.fish
 
 ### MCP 服务器（实验性）
 
-`kgdiff mcp` 在标准输入输出上提供 [Model Context Protocol](https://modelcontextprotocol.io/) 服务，让 AI Agent 审阅自己对图谱的修改。由 MCP 客户端启动；不接受参数，标准输入关闭后退出。两个工具走的都是本页的管线：`diff_graphs` 返回 `--markdown` 的 Markdown 和 `--json` 里的 `stats`，最多列出 `hunk_limit` 组变更（默认 100）；`write_report` 写出 `-o` 的报告并返回路径。两者都以文件路径接受 `before` 和 `after`，以及 `format`、`match`、`threshold`、`hierarchy`、`ignore_attrs` 几个选项，取值与同名的命令行选项相同。相对路径按服务器的工作目录解析，`KGDIFF_MAX_INPUT` 照样生效，不访问网络。Claude Code 等客户端的配置见[审阅 Agent 对图谱的修改](guide/agent-review.md)。
+`kgdiff mcp` 在标准输入输出上提供 [Model Context Protocol](https://modelcontextprotocol.io/) 服务，让 AI Agent 审阅自己对图谱的修改。由 MCP 客户端启动；不接受参数，标准输入关闭后退出。三个工具走的都是本页的管线：`diff_graphs` 返回 `--markdown` 的 Markdown 和 `--json` 里的 `stats`，最多列出 `hunk_limit` 组变更（默认 100）；`list_changes` 从 `offset` 起每次返回 `limit` 组 `--json` 里的 `hunks`，每组带上标题和它指向的增量操作；`write_report` 写出 `-o` 的报告并返回路径。三者都以文件路径接受 `before` 和 `after`，或者在 `before_text` 和 `after_text` 里以文本接受图谱（需给出格式），以及 `format`、`before_format`、`after_format`、`match`、`threshold`、`hierarchy`、`ignore_attrs` 几个选项，取值与同名的命令行选项相同。相对路径按服务器的工作目录解析，`KGDIFF_MAX_INPUT` 照样生效，不访问网络。Claude Code 等客户端的配置见[审阅 Agent 对图谱的修改](guide/agent-review.md)。
 
 ## 终端摘要
 

@@ -76,6 +76,11 @@ session modern-discover-list \
 session modern-tools \
   "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{$meta,\"name\":\"diff_graphs\",\"arguments\":{\"before\":\"a.obo\",\"after\":\"b.obo\",\"format\":\"obo\"}}}" \
   "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{$meta,\"name\":\"write_report\",\"arguments\":{\"before\":\"a.json\",\"after\":\"b.json\",\"output\":\"report.html\"}}}"
+session list-and-text "$init" "$initialized" \
+  '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_changes","arguments":{"before":"a.json","after":"b.json","offset":1,"limit":2}}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"diff_graphs","arguments":{"before":"a.ttl","after_text":"<http://e/a> <http://e/b> <http://e/c> .","after_format":"ntriples"}}}' \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"write_report","arguments":{"before_text":"{\"nodes\":[{\"id\":\"x\"}],\"edges\":[]}","after":"b.json","format":"json","output":"before_text"}}}' \
+  '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_changes","arguments":{"before_text":"","after_text":"x","limit":0}}}'
 session errors "$init" \
   '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write_report","arguments":{"before":"a.json","after":"b.json","output":"a.json"}}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"diff_graphs","arguments":{"before":"missing.json","after":"-","extra":1}}}' \

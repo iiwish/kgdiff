@@ -54,13 +54,14 @@ Last reviewed 2026-12-07, after 0.12.6.
 - **Two outputs to `/dev/null` in one run** (`--json /dev/null --delta /dev/null`) are refused as
   two outputs to one file; one output there works.
 - **`kgdiff mcp`, after its first release** (#13, experimental): the client of the MCP
-  TypeScript SDK (1.29.0, MCP 2025-11-25) called both tools after an `initialize` handshake, also
+  TypeScript SDK (1.29.0, MCP 2025-11-25) called `diff_graphs` and `write_report` after an `initialize` handshake, also
   with the server started from the published package (`npx -y @kgdiff/cli@0.12.5 mcp`). No
   client has called it by MCP 2026-07-28, without a handshake: only the tests and the fuzz
   target `mcp_session` have. The guide's
-  `claude mcp add` and Cursor snippets were not run. Not done:
-  the client's roots (paths resolve against the working directory), inline graph text with a
-  `format`, `list_changes`, and any tool that writes a graph.
+  `claude mcp add` and Cursor snippets were not run. Graphs passed as text (`before_text`,
+  `after_text`) and `list_changes` (pages of `--json`'s hunks) are in the next patch; no MCP
+  client has called them yet. Not done: the client's roots (paths resolve against the working
+  directory), filters on `list_changes`, and any tool that writes a graph.
 - **Native binaries on GitHub releases and a Homebrew formula.** The workflow is ready
   ([Releasing](releasing.md#native-binaries-and-crates)); it needs the `native` environment,
   its token and `NATIVE_RELEASE_ENABLED`.

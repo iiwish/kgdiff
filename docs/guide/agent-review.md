@@ -3,11 +3,11 @@
 An AI agent that edits a knowledge graph can check its own change with kgdiff before it shows
 it to you. `kgdiff mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server
 on standard input and output: Claude Code, Cursor and other MCP clients start it, and the agent
-calls two tools that compare two versions of a graph file.
+calls three tools that compare two versions of a graph file.
 
 `kgdiff mcp` is **experimental**: its tools, their arguments and their results may change in a
 minor release ([Versioning](../versioning.md#experimental-apis)). It needs kgdiff 0.12.5 or
-later.
+later; `list_changes` and graphs passed as text need 0.12.7.
 
 ## Set it up
 
@@ -47,18 +47,45 @@ With kgdiff installed (`npm install --global @kgdiff/cli`, `pipx install pykgdif
 - the counts as structured content: `identical`, `hunks` (`total`, `listed`, `omitted`), the
   `stats` of `kgdiff --json`, and `messages`, the warnings the command line prints on stderr.
 
+**`list_changes`** compares two graph files as `diff_graphs` does and returns the hunks as
+data, a page at a time, for a change too large to read in the Markdown. Each hunk is the one
+`kgdiff --json` writes in `hunks` (`id`, `kind`, `phase`, `anchor`, `nodes`, `edges`, `context`,
+`ops`, `requires`, `summary`, `order`), with three more fields: `title` and `subtitle`, the line
+the summaries list, and `changes`, the ops of `delta.ops` that its `ops` point to. The hunks come
+in the order of `--json`, which is the review order (`order` is the index).
+
 **`write_report`** writes the interactive HTML report of two graph files, as
 `kgdiff <before> <after> -o <output>`, and returns its absolute path, for when a person should
 look at the change.
 
-Both take `before` and `after` (file paths) and the main diff options, with the names, values
-and defaults of the command line's flags: `format` (`--format`), `match` (`--match`),
-`threshold` (`--threshold`), `hierarchy` (`--hierarchy`, a list) and `ignore_attrs`
-(`--ignore-attr`, a list). `write_report` also takes `output` (required) and `title`.
+All three take `before` and `after` (file paths) and the main diff options, with the names,
+values and defaults of the command line's flags: `format` (`--format`), `before_format` and
+`after_format` (`--before-format`, `--after-format`), `match` (`--match`), `threshold`
+(`--threshold`), `hierarchy` (`--hierarchy`, a list) and `ignore_attrs` (`--ignore-attr`, a
+list). `write_report` also takes `output` (required) and `title`.
 
 `diff_graphs` lists at most `hunk_limit` hunks (default 100, as `--markdown`; 0 lists all), so
 that a large change does not fill the agent's context. The Markdown then ends with how many
-more there are, and `hunks.omitted` has the number.
+more there are, and `hunks.omitted` has the number. To read all of them, call `list_changes`.
+
+### Pages of `list_changes`
+
+`list_changes` takes `offset` (default 0) and `limit` (default 50, at most 200) and returns
+`total`, `offset`, `next_offset` (the `offset` of the next page, `null` after the last one),
+`hunks` and `messages`. The server keeps nothing between calls, so each page computes the diff
+again: the same inputs give the same pages, and the files must not change between pages. An
+`offset` past the end returns no hunks.
+
+### A graph as text
+
+Instead of `before` or `after`, a side can be passed as text in `before_text` or `after_text`,
+so that the agent need not write a file first. The text is the content of the file, and it
+needs a format other than `auto`, in `format` or in that side's `before_format` /
+`after_format`, since there is no file name to detect it from. A side takes a path or a text,
+not both; one side can be a file and the other text. Messages and the default title call a
+side passed as text by its argument (`before_text`), and a report's output cannot be named
+that way. Nothing is written to disk. A request is at most 4 MiB, so larger graphs go in
+files.
 
 An agent works best when it keeps the version before its edit, for example:
 
@@ -72,8 +99,9 @@ An agent works best when it keeps the version before its edit, for example:
   roots.
 - `-` (stdin) is not accepted: stdin carries the protocol.
 - Inputs keep the command line's size limit (`KGDIFF_MAX_INPUT`, 1 GiB by default; set it in the
-  server's `env`), and gzip-compressed files and UTF-16 work as they do there.
-- The server reads the two input files and, for `write_report`, writes the output file; it
+  server's `env`), and gzip-compressed files and UTF-16 work as they do there. A graph passed
+  as text keeps that limit too, inside the 4 MiB of a request.
+- The server reads the input files and, for `write_report`, writes the output file; it
   never uses the network. Like `-o`, `write_report` replaces an existing file at `output` but
   refuses to write over one of its inputs.
 - A failing call (a file that does not exist, an unknown option value, an input over the limit)
@@ -90,6 +118,6 @@ summarises this page.
 
 ## Not yet
 
-Inline graph text instead of file paths, a `list_changes` tool with filters, and any tool that
-writes a graph (such as applying a delta) are not part of it. [Issue #13](https://github.com/iiwish/kgdiff/issues/13)
+Filters on `list_changes` (by kind, phase or node) and any tool that writes a graph (such as
+applying a delta) are not part of it. [Issue #13](https://github.com/iiwish/kgdiff/issues/13)
 is where to discuss them.

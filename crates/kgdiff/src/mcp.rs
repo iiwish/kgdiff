@@ -20,17 +20,21 @@
 //! arrives after its answer and is ignored. The server never sends requests of its own (no
 //! roots, sampling or elicitation).
 //!
-//! Two tools, both built on the command line's own pipeline: `diff_graphs` (the Markdown of
-//! `kgdiff --markdown` and the counts of `--json`'s `stats`) and `write_report` (the HTML report
-//! of `-o`). Their arguments become a `kgdiff <before> <after>` command line, so the options
-//! take the values, defaults and checks of the flags of the same name; inputs keep the size
-//! limit (`KGDIFF_MAX_INPUT`), gzip and encoding handling of `read_input`, relative paths
-//! resolve against the working directory, and nothing touches the network. A failing call is a
-//! tool result with `isError`, which the agent can read and act on, not a protocol error.
+//! Three tools, all built on the command line's own pipeline: `diff_graphs` (the Markdown of
+//! `kgdiff --markdown` and the counts of `--json`'s `stats`), `list_changes` (`--json`'s hunks,
+//! a page at a time) and `write_report` (the HTML report of `-o`). Their arguments become a
+//! `kgdiff <before> <after>` command line, so the options take the values, defaults and checks
+//! of the flags of the same name; inputs keep the size limit (`KGDIFF_MAX_INPUT`), gzip and
+//! encoding handling of `read_input`, relative paths resolve against the working directory, and
+//! nothing touches the network. A side passed as text (`before_text`, `after_text`) goes on the
+//! command line under that name, and the tool's io serves the text when the pipeline reads it:
+//! nothing is written to disk. A failing call is a tool result with `isError`, which the agent
+//! can read and act on, not a protocol error.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use kgdiff_core::js::{Object, Value, json};
+use kgdiff_core::{DeltaOp, format_hunk};
 use kgdiff_report::markdown::MARKDOWN_HUNK_LIMIT;
 use kgdiff_report::{MarkdownOptions, Painter, render_markdown};
 
@@ -48,8 +52,11 @@ pub const PROTOCOL_VERSION: &str = "2026-07-28";
 /// asks for another one gets.
 pub const LEGACY_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-/// The longest message read: requests name files, they do not carry graphs.
+/// The longest message read: requests name files, or carry small graphs as text.
 const MAX_MESSAGE_BYTES: u64 = 4 * 1024 * 1024;
+/// `list_changes`: hunks per page by default, and at most.
+const PAGE_DEFAULT: usize = 50;
+const PAGE_MAX: usize = 200;
 /// How long a client may cache `server/discover` and `tools/list`: the tools change only with
 /// the binary.
 const TTL_MS: usize = 3_600_000;
@@ -68,8 +75,10 @@ const INSTRUCTIONS: &str = "kgdiff compares two versions of a knowledge graph fi
 JSON-LD, Turtle, N-Triples, N-Quads, TriG, RDF/XML, OBO, GraphML, GEXF; gzip too) and names \
 merges, splits, moves and renames instead of listing triples. Keep a copy of the graph before \
 you edit it, then call diff_graphs with both files to check your change and to show the human \
-its Markdown summary; call write_report when they should look at the interactive report. \
-Relative paths resolve against the directory the server was started in.";
+its Markdown summary; call list_changes to read every change as data, a page at a time; call \
+write_report when they should look at the interactive report. A small graph can be passed as \
+text (before_text, after_text, with a format) instead of a file. Relative paths resolve against \
+the directory the server was started in.";
 
 /// A JSON-RPC error: code, message and optional data.
 struct RpcError(i32, String, Option<Value>);
@@ -139,7 +148,7 @@ pub fn serve(io: &mut dyn CliIo) -> CliResult<u8> {
                 Value::Null,
                 rpc_error(
                     INVALID_REQUEST,
-                    "The message is larger than 4 MiB: requests name graph files, they do not carry them.",
+                    "The message is larger than 4 MiB: pass large graphs as file paths, not as text.",
                 ),
             )),
             Err(StdinError::Io(error)) => return Err(error.into()),
@@ -360,41 +369,41 @@ fn discover() -> Object {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tool {
     DiffGraphs,
+    ListChanges,
     WriteReport,
 }
+
+const TOOLS: [Tool; 3] = [Tool::DiffGraphs, Tool::ListChanges, Tool::WriteReport];
 
 impl Tool {
     fn name(self) -> &'static str {
         match self {
             Tool::DiffGraphs => "diff_graphs",
+            Tool::ListChanges => "list_changes",
             Tool::WriteReport => "write_report",
         }
     }
 
-    fn arguments(self) -> &'static [&'static str] {
-        match self {
-            Tool::DiffGraphs => &[
-                "before",
-                "after",
-                "format",
-                "match",
-                "threshold",
-                "hierarchy",
-                "ignore_attrs",
-                "hunk_limit",
-            ],
-            Tool::WriteReport => &[
-                "before",
-                "after",
-                "format",
-                "match",
-                "threshold",
-                "hierarchy",
-                "ignore_attrs",
-                "output",
-                "title",
-            ],
-        }
+    fn arguments(self) -> Vec<&'static str> {
+        let mut out = vec![
+            "before",
+            "after",
+            "before_text",
+            "after_text",
+            "format",
+            "before_format",
+            "after_format",
+            "match",
+            "threshold",
+            "hierarchy",
+            "ignore_attrs",
+        ];
+        out.extend_from_slice(match self {
+            Tool::DiffGraphs => &["hunk_limit"],
+            Tool::ListChanges => &["offset", "limit"],
+            Tool::WriteReport => &["output", "title"],
+        });
+        out
     }
 }
 
@@ -405,9 +414,13 @@ fn schema(text: &str) -> Value {
 }
 
 const SHARED_PROPERTIES: &str = r#"
-    "before": {"type": "string", "minLength": 1, "description": "The graph before the change: a file path, relative to the server's working directory or absolute. Not - (stdin carries the protocol)."},
-    "after": {"type": "string", "minLength": 1, "description": "The graph after the change: a file path, as before."},
-    "format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of both files, as --format; auto (the default) detects it from the name and content."},
+    "before": {"type": "string", "minLength": 1, "description": "The graph before the change: a file path, relative to the server's working directory or absolute. Not - (stdin carries the protocol). Pass before or before_text."},
+    "after": {"type": "string", "minLength": 1, "description": "The graph after the change: a file path, as before. Pass after or after_text."},
+    "before_text": {"type": "string", "description": "The graph before the change as text (what the file would hold), instead of before; it needs format or before_format. Messages and titles call it before_text. Nothing is written to disk. A request is at most 4 MiB: pass larger graphs as files."},
+    "after_text": {"type": "string", "description": "The graph after the change as text, instead of after; it needs format or after_format. Messages and titles call it after_text."},
+    "format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of both graphs, as --format; auto (the default) detects it from the file name and content. A side passed as text needs a format other than auto, here or in before_format / after_format."},
+    "before_format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of the before graph, as --before-format; it overrides format."},
+    "after_format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of the after graph, as --after-format; it overrides format."},
     "match": {"type": "string", "enum": ["id", "auto", "similarity"], "description": "Node matching, as --match: id, auto (the default) or similarity."},
     "threshold": {"type": "number", "minimum": 0, "maximum": 1, "description": "The similarity acceptance threshold, as --threshold (default 0.82)."},
     "hierarchy": {"type": "array", "items": {"type": "string"}, "description": "Hierarchy predicates, as --hierarchy; they replace the defaults when given."},
@@ -419,13 +432,20 @@ fn input_schema(tool: Tool) -> Value {
             format!(
                 r#","hunk_limit": {{"type": "integer", "minimum": 0, "default": {MARKDOWN_HUNK_LIMIT}, "description": "How many hunks the Markdown lists by phase, at most (0 lists all); it says how many more there are. Default {MARKDOWN_HUNK_LIMIT}, as kgdiff --markdown."}}"#
             ),
-            r#"["before", "after"]"#,
+            "[]",
+        ),
+        Tool::ListChanges => (
+            format!(
+                r#","offset": {{"type": "integer", "minimum": 0, "default": 0, "description": "How many hunks to skip: 0 for the first page, then the next_offset of the page before."}},
+    "limit": {{"type": "integer", "minimum": 1, "maximum": {PAGE_MAX}, "default": {PAGE_DEFAULT}, "description": "How many hunks to return, at most {PAGE_MAX}. Default {PAGE_DEFAULT}."}}"#
+            ),
+            "[]",
         ),
         Tool::WriteReport => (
             r#","output": {"type": "string", "minLength": 1, "description": "The HTML file to write, as -o: relative to the server's working directory or absolute. An existing file is replaced, except the inputs."},
     "title": {"type": "string", "description": "The report's title, as --title; by default it is made from the graphs' names."}"#
                 .to_owned(),
-            r#"["before", "after", "output"]"#,
+            r#"["output"]"#,
         ),
     };
     schema(&format!(
@@ -443,6 +463,15 @@ fn output_schema(tool: Tool) -> Value {
     "messages": {"type": "array", "items": {"type": "string"}, "description": "Warnings about the inputs, as the command line prints them on stderr."}
 }, "required": ["identical", "hunks", "stats", "messages"]}"#
         }
+        Tool::ListChanges => {
+            r#"{"type": "object", "properties": {
+    "total": {"type": "integer", "description": "How many hunks the diff has; 0 when the graphs are the same."},
+    "offset": {"type": "integer", "description": "The index of the page's first hunk in the hunks of kgdiff --json."},
+    "next_offset": {"type": ["integer", "null"], "description": "The offset of the next page; null after the last one."},
+    "hunks": {"type": "array", "items": {"type": "object"}, "description": "The page's hunks, as in the hunks of kgdiff --json (id, kind, phase, anchor, nodes, edges, context, ops, requires, summary, order) and in their order, the review order (a hunk's order is its index), each with three more fields: title and subtitle (the line the summaries list) and changes (the delta ops that ops points to, as in the delta of kgdiff --json)."},
+    "messages": {"type": "array", "items": {"type": "string"}, "description": "Warnings about the inputs, as the command line prints them on stderr."}
+}, "required": ["total", "offset", "next_offset", "hunks", "messages"]}"#
+        }
         Tool::WriteReport => {
             r#"{"type": "object", "properties": {
     "path": {"type": "string", "description": "The absolute path of the report."},
@@ -459,7 +488,17 @@ fn tool_definition(tool: Tool) -> Value {
             "Compare two versions of a knowledge graph file. Returns the Markdown summary of \
              `kgdiff --markdown` (what changed, grouped into hunks: merges, splits, moves, renames, \
              added and removed nodes and edges, watched attributes first) and the counts, with \
-             the serialized counts in a second text block. Reads the two files and writes nothing.",
+             the serialized counts in a second text block. Reads the two graphs and writes nothing.",
+            true,
+        ),
+        Tool::ListChanges => (
+            "List the changes between two graphs",
+            "Compare two versions of a knowledge graph file, as diff_graphs does, and return its \
+             hunks as data, a page at a time: the hunks of `kgdiff --json`, each with its title \
+             and the delta ops it is made of. Use it to read a diff that the Markdown of \
+             diff_graphs cuts short: start at offset 0 and pass next_offset until it is null. \
+             Every call computes the diff again, so the inputs must not change between pages. \
+             Reads the two graphs and writes nothing.",
             true,
         ),
         Tool::WriteReport => (
@@ -493,10 +532,7 @@ fn tool_definition(tool: Tool) -> Value {
 fn tools_list(modern: bool) -> Object {
     let mut out = object([(
         "tools",
-        Value::Array(vec![
-            tool_definition(Tool::DiffGraphs),
-            tool_definition(Tool::WriteReport),
-        ]),
+        Value::Array(TOOLS.into_iter().map(tool_definition).collect()),
     )]);
     if modern {
         out.insert("ttlMs", TTL_MS);
@@ -523,11 +559,14 @@ fn call_tool(params: &Object, io: &mut dyn CliIo) -> Result<Object, RpcError> {
     };
     let tool = match name {
         "diff_graphs" => Tool::DiffGraphs,
+        "list_changes" => Tool::ListChanges,
         "write_report" => Tool::WriteReport,
         _ => {
             return Err(rpc_error(
                 INVALID_PARAMS,
-                format!("Unknown tool: {name}. The tools are diff_graphs and write_report."),
+                format!(
+                    "Unknown tool: {name}. The tools are diff_graphs, list_changes and write_report."
+                ),
             ));
         }
     };
@@ -574,14 +613,34 @@ fn call_tool(params: &Object, io: &mut dyn CliIo) -> Result<Object, RpcError> {
 type ToolOutcome = Result<(Vec<String>, Object), String>;
 
 fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
-    let (argv, hunk_limit) = command_line(tool, arguments)?;
+    let call = command_line(tool, arguments)?;
+    // The texts, at the absolute path their name resolves to, where the pipeline reads them.
+    let texts: Vec<(String, Vec<u8>)> = call
+        .texts
+        .iter()
+        .map(|(name, text)| (resolve_path(&*io, name), text.as_bytes().to_vec()))
+        .collect();
+    for (key, path) in &call.paths {
+        let absolute = resolve_path(&*io, path);
+        if let Some((name, _)) = call
+            .texts
+            .iter()
+            .find(|(name, _)| resolve_path(&*io, name) == absolute)
+        {
+            return Err(format!(
+                "error: \"{key}\" is the file \"{path}\", the name the graph of \"{name}\" goes by in this call.\nhint: Pass that graph as text too, or the other one as a file."
+            ));
+        }
+    }
     let mut capture = Capture {
         inner: io,
         stderr: String::new(),
+        texts,
     };
-    let outcome = match parse_command_line(&argv) {
+    let outcome = match parse_command_line(&call.argv) {
         Ok(Command::Diff(options)) => match tool {
-            Tool::DiffGraphs => diff_graphs(&options, hunk_limit, &mut capture),
+            Tool::DiffGraphs => diff_graphs(&options, call.hunk_limit, &mut capture),
+            Tool::ListChanges => list_changes(&options, call.page, &mut capture),
             Tool::WriteReport => write_report(&options, &mut capture),
         },
         Ok(_) => unreachable!("a command line with two positionals is a diff"),
@@ -613,6 +672,12 @@ fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
             if tool == Tool::WriteReport {
                 text = text.replacen("error: --html \"", "error: output \"", 1);
             }
+            // So are the formats of one side.
+            if call.side_formats {
+                text = text
+                    .replace("--before-format", "before_format")
+                    .replace("--after-format", "after_format");
+            }
             for message in messages {
                 text = format!("{message}\n{text}");
             }
@@ -625,9 +690,26 @@ fn js_trim_end(text: &str) -> String {
     kgdiff_core::js::trim_end(text).to_owned()
 }
 
+/// A tool call as a command line, and what the command line does not carry.
+#[derive(Default)]
+struct Call {
+    argv: Vec<String>,
+    /// `diff_graphs`: `hunk_limit`.
+    hunk_limit: usize,
+    /// `list_changes`: offset and limit.
+    page: (usize, usize),
+    /// The sides passed as text: the name on the command line, and the text.
+    texts: Vec<(&'static str, String)>,
+    /// The sides passed as paths: the argument, and the path.
+    paths: Vec<(&'static str, String)>,
+    /// Whether `before_format` or `after_format` is given.
+    side_formats: bool,
+}
+
 /// The `kgdiff <before> <after>` command line of a tool call: every value inline (`--match=id`)
-/// and the paths after `--`, so that no argument can pass for another option.
-fn command_line(tool: Tool, arguments: &Object) -> Result<(Vec<String>, usize), String> {
+/// and the paths after `--`, so that no argument can pass for another option. A side passed as
+/// text is named after its argument (`before_text`).
+fn command_line(tool: Tool, arguments: &Object) -> Result<Call, String> {
     let allowed = tool.arguments();
     if let Some(key) = arguments.keys().find(|k| !allowed.contains(&k.as_str())) {
         return Err(format!(
@@ -668,11 +750,52 @@ fn command_line(tool: Tool, arguments: &Object) -> Result<(Vec<String>, usize), 
             Some(_) => Err(format!("error: \"{key}\" is a list of strings.")),
         }
     };
-    let before = path("before")?;
-    let after = path("after")?;
+    let mut call = Call::default();
+    // One side: its path, or its text under the name of its argument.
+    let mut side = |key: &'static str,
+                    text_key: &'static str,
+                    format_key: &'static str|
+     -> Result<String, String> {
+        match (string(key)?, string(text_key)?) {
+            (Some(_), Some(_)) => Err(format!(
+                "error: Pass \"{key}\" or \"{text_key}\", not both."
+            )),
+            (None, None) => Err(format!(
+                "error: Missing \"{key}\": a file path, or the graph as text in \"{text_key}\"."
+            )),
+            (Some(_), None) => {
+                let p = path(key)?;
+                call.paths.push((key, p.clone()));
+                Ok(p)
+            }
+            (None, Some(text)) => {
+                let format = match string(format_key)? {
+                    Some(format) => Some(format),
+                    None => string("format")?,
+                };
+                if format.is_none_or(|f| f == "auto") {
+                    return Err(format!(
+                        "error: \"{text_key}\" needs a format: there is no file name to detect it from.\nhint: Pass \"format\" or \"{format_key}\" (json, jsonld, turtle, ntriples, nquads, trig, rdfxml, obo, graphml or gexf)."
+                    ));
+                }
+                call.texts.push((text_key, text));
+                Ok(text_key.to_owned())
+            }
+        }
+    };
+    let before = side("before", "before_text", "before_format")?;
+    let after = side("after", "after_text", "after_format")?;
     let mut argv = vec!["--color=never".to_owned()];
     if let Some(format) = string("format")? {
         argv.push(format!("--format={format}"));
+    }
+    if let Some(format) = string("before_format")? {
+        argv.push(format!("--before-format={format}"));
+        call.side_formats = true;
+    }
+    if let Some(format) = string("after_format")? {
+        argv.push(format!("--after-format={format}"));
+        call.side_formats = true;
     }
     if let Some(strategy) = string("match")? {
         argv.push(format!("--match={strategy}"));
@@ -692,19 +815,40 @@ fn command_line(tool: Tool, arguments: &Object) -> Result<(Vec<String>, usize), 
     for key in list("ignore_attrs")? {
         argv.push(format!("--ignore-attr={key}"));
     }
-    let mut hunk_limit = MARKDOWN_HUNK_LIMIT;
-    match tool {
-        Tool::DiffGraphs => match arguments.get("hunk_limit") {
-            None | Some(Value::Null) => {}
+    // A whole number, 0 or more; `Err(())` for anything else.
+    let count = |key: &str| -> Result<Option<usize>, ()> {
+        match arguments.get(key) {
+            None | Some(Value::Null) => Ok(None),
             Some(Value::Number(n)) if *n >= 0.0 && n.fract() == 0.0 && n.is_finite() => {
-                hunk_limit = kgdiff_core::util::f64_to_count(*n);
+                Ok(Some(kgdiff_core::util::f64_to_count(*n)))
             }
-            Some(_) => {
-                return Err(
-                    "error: \"hunk_limit\" is a whole number, 0 or more (0 lists all).".to_owned(),
-                );
+            Some(_) => Err(()),
+        }
+    };
+    call.hunk_limit = MARKDOWN_HUNK_LIMIT;
+    match tool {
+        Tool::DiffGraphs => {
+            if let Some(limit) = count("hunk_limit").map_err(|()| {
+                "error: \"hunk_limit\" is a whole number, 0 or more (0 lists all).".to_owned()
+            })? {
+                call.hunk_limit = limit;
             }
-        },
+        }
+        Tool::ListChanges => {
+            let offset = count("offset").map_err(|()| {
+                "error: \"offset\" is a whole number, 0 or more: 0 for the first page, then the next_offset of the page before.".to_owned()
+            })?;
+            let limit = match count("limit") {
+                Ok(None) => PAGE_DEFAULT,
+                Ok(Some(limit)) if (1..=PAGE_MAX).contains(&limit) => limit,
+                _ => {
+                    return Err(format!(
+                        "error: \"limit\" is a whole number from 1 to {PAGE_MAX} (default {PAGE_DEFAULT})."
+                    ));
+                }
+            };
+            call.page = (offset.unwrap_or(0), limit);
+        }
         Tool::WriteReport => {
             argv.push(format!("--html={}", path("output")?));
             if let Some(title) = string("title")? {
@@ -713,7 +857,8 @@ fn command_line(tool: Tool, arguments: &Object) -> Result<(Vec<String>, usize), 
         }
     }
     argv.extend(["--".to_owned(), before, after]);
-    Ok((argv, hunk_limit))
+    call.argv = argv;
+    Ok(call)
 }
 
 fn diff_graphs(
@@ -750,6 +895,67 @@ fn diff_graphs(
     Ok((vec![text, String::new()], structured))
 }
 
+fn list_changes(
+    options: &crate::args::DiffCommandOptions,
+    (offset, limit): (usize, usize),
+    io: &mut Capture<'_>,
+) -> CliResult<(Vec<String>, Object)> {
+    let ctx = OutputContext::new(io, &options.common);
+    let run = read_and_diff(options, &ctx, io)?;
+    let diff = &run.result;
+    let total = diff.hunks.len();
+    let start = offset.min(total);
+    let end = start.saturating_add(limit).min(total);
+    let mut lines = Vec::new();
+    let mut hunks = Vec::new();
+    for hunk in &diff.hunks[start..end] {
+        let (title, subtitle) = format_hunk(hunk, diff, ctx.locale)?;
+        lines.push(if subtitle.is_empty() {
+            format!("- {title} ({})", hunk.id)
+        } else {
+            format!("- {title} — {subtitle} ({})", hunk.id)
+        });
+        let Value::Object(mut item) = hunk.to_value() else {
+            unreachable!("a hunk is an object")
+        };
+        item.insert("title", title);
+        item.insert("subtitle", subtitle);
+        let changes = hunk
+            .ops
+            .iter()
+            .filter_map(|&i| diff.delta.ops.get(i))
+            .map(DeltaOp::to_value)
+            .collect();
+        item.insert("changes", Value::Array(changes));
+        hunks.push(Value::Object(item));
+    }
+    let next = (end < total).then_some(end);
+    let mut text = if total == 0 {
+        "The graphs are the same: no hunks.".to_owned()
+    } else if start == end {
+        format!("No hunks from offset {offset}: the diff has {total}.")
+    } else {
+        format!(
+            "Hunks {}–{end} of {total}, in review order:\n{}\n",
+            start + 1,
+            lines.join("\n")
+        )
+    };
+    if let Some(next) = next {
+        text.push_str(&format!("Next page: offset {next}."));
+    } else if start < end {
+        text.push_str("This is the last page.");
+    }
+    let structured = object([
+        ("total", total.into()),
+        ("offset", offset.into()),
+        ("next_offset", next.map_or(Value::Null, Value::from)),
+        ("hunks", Value::Array(hunks)),
+    ]);
+    // The second block becomes the serialized structured content.
+    Ok((vec![text, String::new()], structured))
+}
+
 fn write_report(
     options: &crate::args::DiffCommandOptions,
     io: &mut Capture<'_>,
@@ -766,9 +972,11 @@ fn write_report(
 
 /// The server's [`CliIo`] for a tool call: files, environment and clock as they are, stdout
 /// dropped and stderr captured (stdout belongs to the protocol), no terminal, no stdin, nothing opened.
+/// The sides passed as text are files only it has, read at the absolute path of their name.
 struct Capture<'a> {
     inner: &'a mut dyn CliIo,
     stderr: String,
+    texts: Vec<(String, Vec<u8>)>,
 }
 
 impl Capture<'_> {
@@ -780,6 +988,15 @@ impl Capture<'_> {
             .filter(|l| !l.is_empty())
             .map(str::to_owned)
             .collect()
+    }
+
+    /// The index and bytes of the text served at `path`, if one is.
+    fn text(&self, path: &str) -> Option<(usize, &[u8])> {
+        self.texts
+            .iter()
+            .enumerate()
+            .find(|(_, (at, _))| at == path)
+            .map(|(i, (_, bytes))| (i, bytes.as_slice()))
     }
 }
 
@@ -801,15 +1018,30 @@ impl CliIo for Capture<'_> {
         )))
     }
     fn read_file(&mut self, path: &str) -> std::io::Result<Vec<u8>> {
+        if let Some((_, bytes)) = self.text(path) {
+            return Ok(bytes.to_vec());
+        }
         self.inner.read_file(path)
     }
     fn write_file(&mut self, path: &str, data: &[u8]) -> std::io::Result<()> {
         self.inner.write_file(path, data)
     }
+    /// A text's size is what the input size limit checks; its identity is one no file has, so
+    /// that an output of the same name is refused as one of the inputs.
     fn stat(&mut self, path: &str) -> std::io::Result<Option<FileStat>> {
+        if let Some((index, bytes)) = self.text(path) {
+            return Ok(Some(FileStat {
+                dev: u64::MAX,
+                ino: u64::try_from(index).unwrap_or(u64::MAX),
+                size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+            }));
+        }
         self.inner.stat(path)
     }
     fn realpath(&mut self, path: &str) -> std::io::Result<String> {
+        if self.text(path).is_some() {
+            return Ok(path.to_owned());
+        }
         self.inner.realpath(path)
     }
     fn cwd(&self) -> String {
@@ -859,9 +1091,9 @@ mod tests {
         arguments.insert("match", "id");
         arguments.insert("threshold", 0.9);
         arguments.insert("ignore_attrs", vec![Value::from("x"), Value::from("y")]);
-        let (argv, limit) = command_line(Tool::DiffGraphs, &arguments).unwrap_or_default();
+        let call = command_line(Tool::DiffGraphs, &arguments).unwrap_or_default();
         assert_eq!(
-            argv,
+            call.argv,
             [
                 "--color=never",
                 "--match=id",
@@ -873,12 +1105,34 @@ mod tests {
                 "b.json"
             ]
         );
-        assert_eq!(limit, MARKDOWN_HUNK_LIMIT);
+        assert_eq!(call.hunk_limit, MARKDOWN_HUNK_LIMIT);
+    }
+
+    #[test]
+    fn a_side_passed_as_text_goes_by_the_name_of_its_argument() {
+        let mut arguments = Object::new();
+        arguments.insert("before", "a.ttl");
+        arguments.insert("after_text", "<a> <b> <c> .");
+        arguments.insert("after_format", "turtle");
+        let call = command_line(Tool::ListChanges, &arguments).unwrap_or_default();
+        assert_eq!(
+            call.argv,
+            [
+                "--color=never",
+                "--after-format=turtle",
+                "--",
+                "a.ttl",
+                "after_text"
+            ]
+        );
+        assert_eq!(call.texts, [("after_text", "<a> <b> <c> .".to_owned())]);
+        assert_eq!(call.paths, [("before", "a.ttl".to_owned())]);
+        assert_eq!(call.page, (0, PAGE_DEFAULT));
     }
 
     #[test]
     fn the_schemas_are_json() {
-        for tool in [Tool::DiffGraphs, Tool::WriteReport] {
+        for tool in TOOLS {
             assert!(input_schema(tool).as_object().is_some());
             assert!(output_schema(tool).as_object().is_some());
             let properties = input_schema(tool)

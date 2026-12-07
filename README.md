@@ -198,10 +198,11 @@ as WebAssembly (`@kgdiff/compute`, loaded on the first call), with the same byte
 `kgdiff mcp` (experimental, 0.12.5 and after) is a
 [Model Context Protocol](https://modelcontextprotocol.io/) server on standard input and output.
 An agent that edits a graph file calls `diff_graphs` to read what it changed, as the Markdown
-summary of `kgdiff --markdown` with a limit on its length, and `write_report` to leave you the
-interactive report. The entry above is what MCP clients take in their configuration file
-(`.mcp.json`, `.cursor/mcp.json`). The server fetches nothing from the network, and its tools
-only read, except for the report. [Review an agent's graph edits](docs/guide/agent-review.md).
+summary of `kgdiff --markdown` with a limit on its length, `list_changes` to page through the
+hunks of `--json` when the change is large, and `write_report` to leave you the interactive
+report. A graph can be a file or, when small, text in the call. The entry above is what MCP
+clients take in their configuration file (`.mcp.json`, `.cursor/mcp.json`). The server fetches
+nothing from the network, and its tools only read, except for the report. [Review an agent's graph edits](docs/guide/agent-review.md).
 
 ## What it reports
 
