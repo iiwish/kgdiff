@@ -185,6 +185,24 @@ as WebAssembly (`@kgdiff/compute`, loaded on the first call), with the same byte
 [Embed kgdiff in a Rust application](docs/guide/embedding.md) ·
 [Migrating to 0.11](docs/guide/migrating-to-0.11.md).
 
+### With an AI agent
+
+```json
+{
+  "mcpServers": {
+    "kgdiff": { "command": "npx", "args": ["-y", "@kgdiff/cli", "mcp"] }
+  }
+}
+```
+
+`kgdiff mcp` (experimental, 0.12.5 and after) is a
+[Model Context Protocol](https://modelcontextprotocol.io/) server on standard input and output.
+An agent that edits a graph file calls `diff_graphs` to read what it changed, as the Markdown
+summary of `kgdiff --markdown` with a limit on its length, and `write_report` to leave you the
+interactive report. The entry above is what MCP clients take in their configuration file
+(`.mcp.json`, `.cursor/mcp.json`). The server fetches nothing from the network, and its tools
+only read, except for the report. [Review an agent's graph edits](docs/guide/agent-review.md).
+
 ## What it reports
 
 | Family        | Symbol  | Changes                                                           |
@@ -303,12 +321,12 @@ those yourself. Every npm package and crate of a release has the same version nu
 
 ## Documentation
 
-|               |                                                                                                                                                                                                                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Start**     | [What is kgdiff?](docs/index.md) · [Getting started](docs/getting-started.md) · [FAQ](docs/faq.md)                                                                                                                                                                             |
-| **Guides**    | [CI](docs/guide/ci.md) · [git](docs/guide/git.md) · [Ontologies](docs/guide/ontologies.md) · [LLM graphs](docs/guide/llm-graphs.md) · [Matching](docs/guide/matching.md) · [Viewer](docs/guide/viewer.md) · [Library](docs/guide/library.md) · [Rust](docs/guide/embedding.md) |
-| **Reference** | [CLI](docs/cli.md) · [Formats](docs/formats.md) · [Viewer API](docs/interaction.md) · [Viewer elements](docs/viewer-elements.md) · [Delta format](docs/delta-format.md)                                                                                                        |
-| **Concepts**  | [Architecture](docs/architecture.md) · [Algorithms](docs/algorithms.md) · [Visual language](docs/visual-language.md) · [RFCs](docs/rfcs)                                                                                                                                       |
+|               |                                                                                                                                                                                                                                                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Start**     | [What is kgdiff?](docs/index.md) · [Getting started](docs/getting-started.md) · [FAQ](docs/faq.md)                                                                                                                                                                                                                    |
+| **Guides**    | [CI](docs/guide/ci.md) · [git](docs/guide/git.md) · [Ontologies](docs/guide/ontologies.md) · [LLM graphs](docs/guide/llm-graphs.md) · [Matching](docs/guide/matching.md) · [Viewer](docs/guide/viewer.md) · [Library](docs/guide/library.md) · [Rust](docs/guide/embedding.md) · [Agents](docs/guide/agent-review.md) |
+| **Reference** | [CLI](docs/cli.md) · [Formats](docs/formats.md) · [Viewer API](docs/interaction.md) · [Viewer elements](docs/viewer-elements.md) · [Delta format](docs/delta-format.md)                                                                                                                                               |
+| **Concepts**  | [Architecture](docs/architecture.md) · [Algorithms](docs/algorithms.md) · [Visual language](docs/visual-language.md) · [RFCs](docs/rfcs)                                                                                                                                                                              |
 
 The same documentation, in English and Chinese, is published at
 [iiwish.github.io/kgdiff/docs](https://iiwish.github.io/kgdiff/docs/).
