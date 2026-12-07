@@ -405,6 +405,114 @@ fn writes_attribute_changes_as_comments() {
 }
 
 #[test]
+fn adds_and_removes_obo_subsets() {
+    let before = parse_obo(
+        "format-version: 1.2\n\n[Term]\nid: X:1\nname: one\nsubset: s1\nsubset: GO:slim\n\n[Term]\nid: X:2\nname: two\nsubset: s1\n",
+    );
+    let after = parse_obo(
+        "format-version: 1.2\n\n[Term]\nid: X:1\nname: one\nsubset: GO:slim\nsubset: s2\nsubset: a'b\nsubset: clinical_é\n\n[Term]\nid: X:2\nname: two\n",
+    );
+    let k = kgcl_with(&before, &after, &obo());
+    assert_eq!(
+        lines(&k),
+        [
+            "remove X:1 from subset s1",
+            "add X:1 to subset a'b",
+            "add X:1 to subset clinical_é",
+            "add X:1 to subset s2",
+            "remove X:2 from subset s1",
+        ]
+    );
+    assert_eq!((k.commands, k.comments), (5, 0));
+}
+
+#[test]
+fn creates_a_node_with_its_obo_subsets() {
+    let k = kgcl_with(
+        &graph("", ""),
+        &graph(
+            r#"{"id":"X:1","label":"one","attrs":{"subset":["s1","s2"],"namespace":"n"}}"#,
+            "",
+        ),
+        &obo(),
+    );
+    assert_eq!(
+        lines(&k),
+        [
+            "create node X:1 'one'",
+            "add X:1 to subset s1",
+            "add X:1 to subset s2",
+            r##"# no KGCL command for these fields of a created node: {"id":"X:1","attrs":{"namespace":"n"}}"##,
+        ]
+    );
+}
+
+#[test]
+fn writes_subsets_kgcl_cannot_carry_as_comments() {
+    let subsets = |list: &str| {
+        graph(
+            &format!(r#"{{"id":"X:1","attrs":{{"subset":{list}}}}}"#),
+            "",
+        )
+    };
+    let no_subset = graph(r#"{"id":"X:1"}"#, "");
+    // The parser strips quotes and `<…>`, and compacts a URL; a value twice has no command.
+    for list in [
+        r#"["'q'"]"#,
+        r#"["<s>"]"#,
+        r#"["http://purl.obolibrary.org/obo/GO_1"]"#,
+        r#"["s","s"]"#,
+        r#"[""]"#,
+        r#"["a b"]"#,
+    ] {
+        let k = kgcl_with(&no_subset, &subsets(list), &obo());
+        assert_eq!((k.commands, k.comments), (0, 1), "{list}");
+        assert!(
+            k.text
+                .starts_with("# KGCL cannot write these subsets (one is empty, quoted, a URL, has whitespace or comes twice): "),
+            "{list}"
+        );
+        // Created with such a subset, the node keeps it in the comment of its other fields.
+        let k = kgcl_with(&graph("", ""), &subsets(list), &obo());
+        assert_eq!(k.commands, 1, "{list}");
+        assert!(k.text.contains(r#""attrs":{"subset":"#), "{list}");
+    }
+    // An IRI OAK may not compact: the parser reads `add <iri> to subset s` with no node.
+    let iri = |attrs: &str| graph(&format!(r#"{{"id":"http://x.org/a"{attrs}}}"#), "");
+    let k = kgcl_with(&iri(""), &iri(r#","attrs":{"subset":["s"]}"#), &obo());
+    assert_eq!(
+        k.text,
+        "# KGCL cannot write this id or predicate: {\"op\":\"node.attr\",\"id\":\"http://x.org/a\",\"key\":\"subset\",\"to\":[\"s\"]}\n"
+    );
+    // Not OBO: `subset` is an attribute like any other.
+    let k = kgcl(&no_subset, &subsets(r#"["s"]"#));
+    assert_eq!(
+        k.text,
+        "# no KGCL command for an attribute change: {\"op\":\"node.attr\",\"id\":\"X:1\",\"key\":\"subset\",\"to\":[\"s\"]}\n"
+    );
+}
+
+#[test]
+fn keeps_other_obo_attribute_changes_as_comments() {
+    // OAK's simpleobo implementation applies no `change annotation` (NodeAnnotationChange), and
+    // KGCL has no command for xrefs, `consider`, `namespace` or definition xrefs.
+    let before = parse_obo(
+        "format-version: 1.2\n\n[Term]\nid: X:1\nname: one\ndef: \"A def.\" [R:1]\ncomment: old\nxref: A:1\nnamespace: n1\n",
+    );
+    let after = parse_obo(
+        "format-version: 1.2\n\n[Term]\nid: X:1\nname: one\ndef: \"A def.\" [R:2]\ncomment: new\nxref: A:2\nnamespace: n2\nconsider: X:2\n",
+    );
+    let k = kgcl_with(&before, &after, &obo());
+    assert_eq!(k.commands, 0);
+    assert_eq!(k.comments, 5);
+    assert!(
+        lines(&k)
+            .iter()
+            .all(|l| l.starts_with("# no KGCL command for an attribute change: "))
+    );
+}
+
+#[test]
 fn writes_a_definition_that_is_not_one_text_as_a_comment() {
     let k = kgcl(
         &graph(r#"{"id":"A:1","attrs":{"def":"a"}}"#, ""),

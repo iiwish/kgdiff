@@ -25,6 +25,7 @@
 //! | `node.set deprecated` to true (with one new `replacedBy`) | `obsolete X [with replacement Y]`                   |
 //! | a definition attribute (`def`, `IAO:0000115`, …)         | `add definition` / `change definition` / `remove definition` |
 //! | `node.set types`, with [`KgclOptions::rdf_types`]        | `create edge X rdf:type T` / `delete edge X rdf:type T` |
+//! | `node.attr subset`, with [`KgclOptions::obo`]            | `add X to subset S` / `remove X from subset S`      |
 //!
 //! A move (one parent replaced by another) is its `delete edge` and its `create edge`, not KGCL's
 //! `move`: OAK's simpleobo implementation only logs a warning for a `NodeMove`, and its sqldb
@@ -34,6 +35,14 @@
 //! of OAK 0.7.5 handles a `NodeUnobsoletion` when it applies changes (simpleobo, sqldb, pronto and
 //! funowl do not name it there), and with simpleobo `runoak apply` raises `NotImplementedError`
 //! at it and writes nothing.
+//!
+//! Of the other attribute changes only OBO `subset` membership has a command that OAK's simpleobo
+//! implementation applies. A subset value is written as it is (the grammar's `ID`); one that is
+//! empty, has whitespace, starts with a quote or `<`, is a URL or comes twice in the list is a
+//! comment, as the parser would strip or compact it, and so is a subset change of a node written
+//! `<iri>`, which the parser reads with no node when it cannot compact the IRI. KGCL's `change
+//! annotation` parses, but simpleobo raises `NotImplementedError` at it (OAK 0.7.5), so `comment`
+//! and the like stay comments; KGCL has no command for xrefs, `consider` or `namespace`.
 //!
 //! KGCL cannot change an id, so the id changes are not exported (each is a comment), and every
 //! command names a node by its id in the before file, the file the commands apply to: after
@@ -230,6 +239,28 @@ fn kgcl_quote(text: &str) -> Option<String> {
         return None;
     }
     Some(format!("'{text}'"))
+}
+
+/// The values of an OBO `subset` attribute as KGCL writes them (the grammar's `ID`, left as it
+/// is by the parser and by OAK), or `None` when one cannot be written, is not a string, or
+/// comes twice. An absent attribute has none.
+fn subsets(value: Option<&Value>) -> Option<Vec<&str>> {
+    let Some(value) = value else {
+        return Some(Vec::new());
+    };
+    let list = strings(value)?;
+    let mut seen: Lookup<&str, ()> = Lookup::with_capacity(list.len());
+    for s in &list {
+        // The parser strips quotes and `<…>`, and compacts a URL.
+        let writable = !s.is_empty()
+            && !s.chars().any(is_python_space)
+            && !s.starts_with(['\'', '"', '<'])
+            && !is_url(s);
+        if !writable || seen.insert(s, ()).is_some() {
+            return None;
+        }
+    }
+    Some(list)
 }
 
 /// `/^[a-z][a-z0-9+.-]*:\/\//i`, or a URN.
@@ -604,6 +635,8 @@ const NO_ID: &str = "KGCL cannot write this id or predicate";
 const NO_OLD_ID: &str =
     "KGCL cannot write this id: in the before file it is the old id of a renamed node";
 const NO_VALUE: &str = "no KGCL command for a definition that is not a single text";
+const NO_SUBSET: &str =
+    "KGCL cannot write these subsets (one is empty, quoted, a URL, has whitespace or comes twice)";
 const EDGE_KEPT: &str = "KGCL cannot remove this edge alone: an edge with the same source, predicate and target remains";
 const EDGE_THERE: &str = "KGCL cannot add this edge: an edge with the same source, predicate and target is there already";
 const EDGE_REMOVED_ABOVE: &str = "KGCL cannot remove this edge alone: another edge with the same source, predicate and target is removed above";
@@ -920,6 +953,31 @@ impl<'a> Writer<'a> {
                     _ => self.comment(Kind::Unexported, NO_ATTR, whole()),
                 }
             }
+            DeltaOp::NodeAttr { id, key, from, to }
+                if self.options.obo && key.as_str() == "subset" =>
+            {
+                // The parser reads `add <iri> to subset S` with no node when OAK cannot compact
+                // the IRI.
+                let x = match self.node(id, after_ids) {
+                    Ok(x) if !x.starts_with('<') => x,
+                    Ok(_) => return self.comment(Kind::Unexported, NO_ID, whole()),
+                    Err(reason) => return self.comment(Kind::Unexported, reason, whole()),
+                };
+                let (Some(old), Some(new)) = (subsets(from.as_ref()), subsets(to.as_ref())) else {
+                    return self.comment(Kind::Unexported, NO_SUBSET, whole());
+                };
+                let removed = missing_from(&old, &new);
+                let added = missing_from(&new, &old);
+                if removed.is_empty() && added.is_empty() {
+                    return self.comment(Kind::Unexported, NO_ATTR, whole());
+                }
+                for s in removed {
+                    self.command(format!("remove {x} from subset {s}"));
+                }
+                for s in added {
+                    self.command(format!("add {x} to subset {s}"));
+                }
+            }
             DeltaOp::NodeAttr { id, key, from, to } => {
                 if !is_definition_key(key) {
                     return self.comment(Kind::Unexported, NO_ATTR, whole());
@@ -1134,6 +1192,17 @@ impl<'a> Writer<'a> {
                 self.command(format!("add definition {quoted} to {x}"));
                 attrs_rest.remove(key);
             }
+        }
+        // OBO subsets.
+        if self.options.obo
+            && !x.starts_with('<')
+            && let Some(value) = attrs.get("subset")
+            && let Some(list) = subsets(Some(value))
+        {
+            for s in list {
+                self.command(format!("add {x} to subset {s}"));
+            }
+            attrs_rest.remove("subset");
         }
         // Obsoletion.
         let replaced_by = node.get("replacedBy").and_then(strings).unwrap_or_default();

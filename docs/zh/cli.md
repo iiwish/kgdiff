@@ -204,7 +204,7 @@ kgdiff mhd-2026-09.obo mhd-2026-10.obo --kgcl changes.kgcl
 runoak -i simpleobo:mhd-2026-09.obo apply --no-expand --changes-input changes.kgcl -o mhd-applied.obo   # OAK
 ```
 
-给 OAK 加上 `--no-expand`。默认（`--expand`）下 `runoak apply` 会把每条 `obsolete` 展开成更多改动：给标签再加一次 “obsolete ” 前缀，把该节点的子节点重接到它的父节点上，并删除它的关系。kgdiff 的输出已经把新版文件里的这些改动逐条写出来了（它的 `rename … to 'obsolete …'`、`delete edge` 和 `create edge`），再展开一次会改变结果。kgdiff 的测试没有实际运行 OAK。上面的命令用 OAK 0.7.5 在 `ontology-release` 示例上手工跑过，两个方向都试了：每条命令都能应用，剩下的与目标文件的差别只有注释里说明的那些。请用 `simpleobo`：同一版 OAK 的 `pronto:` 不能应用 `delete X`（抛出 `NotImplementedError`），所以删除节点的变更清单会停在那里。
+给 OAK 加上 `--no-expand`。默认（`--expand`）下 `runoak apply` 会把每条 `obsolete` 展开成更多改动：给标签再加一次 “obsolete ” 前缀，把该节点的子节点重接到它的父节点上，并删除它的关系。kgdiff 的输出已经把新版文件里的这些改动逐条写出来了（它的 `rename … to 'obsolete …'`、`delete edge` 和 `create edge`），再展开一次会改变结果。kgdiff 的测试没有实际运行 OAK。上面的命令用 OAK 0.7.5 在 `ontology-release` 示例上手工跑过，两个方向都试了：每条命令都能应用，剩下的与目标文件的差别只有注释里说明的那些。subset 命令也这样应用过，用的是在该示例上增删了 subset 的文件。请用 `simpleobo`：同一版 OAK 的 `pronto:` 不能应用 `delete X`（抛出 `NotImplementedError`），所以删除节点的变更清单会停在那里。
 
 | kgdiff                          | KGCL                                                       |
 | ------------------------------- | ---------------------------------------------------------- |
@@ -219,14 +219,17 @@ runoak -i simpleobo:mhd-2026-09.obo apply --no-expand --changes-input changes.kg
 | 修改定义                        | `change definition of X from 'a' to 'b'`                   |
 | 删除定义                        | `remove definition for X`                                  |
 | 新增 / 删除类型（RDF 输入）     | `create edge X rdf:type T` / `delete edge X rdf:type T`    |
+| 加入 / 移出 OBO `subset`        | `add X to subset S` / `remove X from subset S`             |
 
 定义指的是属性 `def`（OBO）、`definition`、`IAO:0000115` 和 `skos:definition`。迁移（一个父节点换成另一个）写成它的 `delete edge S P OLD` 和 `create edge S P NEW`，不用 KGCL 的 `move`：OAK 的 simpleobo 实现遇到 move 只记一条警告、什么也不改，SQL 实现则直接抛出 `NotImplementedError`。不再废弃的节点写成注释，不用 KGCL 的 `unobsolete X`：OAK 0.7.5 的各个实现都不能应用它，simpleobo 下 `runoak apply` 会在这一条抛出 `NotImplementedError`，什么也不写。
+
+其他属性的改动里，只有 OBO 的 `subset` 成员有 simpleobo 能应用的命令。KGCL 不能原样写出的 subset 写成注释：为空、以引号或 `<` 开头、是 URL，或在列表里出现两次的（解析器会去掉引号和尖括号，并压缩 URL）；写成 `<iri>` 的节点的 subset 改动也写成注释（解析器压缩不了这个 IRI 时，读出的命令没有节点）。xref、`consider`、`namespace`、定义的 xref 等没有 KGCL 命令。KGCL 有 `change annotation`，但 simpleobo（OAK 0.7.5）遇到它抛出 `NotImplementedError`，`runoak apply` 就此停下，所以 `comment` 的改动仍写成注释。
 
 KGCL 不能改 id。id 改变写成注释，所有命令都用节点在旧版文件（命令要应用的那个文件）里的 id 指称它：`A:1` 改成 `A:2` 之后，标签改动写成 `rename A:1 …`。如果某个新节点占用了一个改过 id 的节点的旧 id，它就无法这样指称，它的改动写成注释。
 
 KGCL 的关系是三元组。删除一条关系时如果还留着另一条来源、谓词和目标都相同的关系（平行边），或者新增一条关系时原来已经有相同的三元组，就写成注释：`delete edge` 会删掉新版文件里还保留的三元组，`create edge` 则什么也不加。输入是 OBO 时，只有 `is_a`（写成 `rdfs:subClassOf`）和 `relationship` 子句是 KGCL 能写的关系；`intersection_of`、`union_of`、`equivalent_to`、`disjoint_from` 和 `instance_of` 子句不是关系，它们的边写成注释。（kgdiff 把这两类子句都读成以标签名或关系名为谓词的边，所以关系名恰好与这些标签同名的 `relationship` 也会写成注释。）
 
-其余变更没有对应的 KGCL 命令，写成**注释**：一行 `# <原因>: <JSON>`，JSON 是它代表的增量操作，与增量里一致，所以什么都不会丢。这些是：其他属性的改动（`xref`、`comment`、`rdfs:comment` 等）、id 改变、关系的标签和属性、`replaces` 以及不伴随废弃的 `replacedBy` 改动、RDF 以外输入的类型改动、隐式节点（文件里没有声明、只作为关系端点出现的节点），以及新节点或新关系里命令带不下的字段（在命令之后写一条注释）。拆分，以及不是“带替代的废弃”的合并，在它们的改动之前写一条说明。KGCL 无法加引号的文本也写成注释：KGCL 的字符串用单引号括起，没有转义，所以为空、含 `'` 或含换行的标签、同义词和定义都写不出来（例如 `Alzheimer's disease`）。删除定义不需要文本（`remove definition for X`）；修改定义时旧文本无法加引号，就不带旧文本写（`change definition of X to 'new'`，下面两份语法都支持）；`rename` 和同义词命令没有这种写法。kgdiff 会在标准错误输出一条警告，给出写成注释的改动条数，以及有字段留在注释里的新建节点和关系的个数；说明不计在内。OAK（`runoak apply`）会跳过 `#` 开头的行；KGCL 本身没有注释，别的读取方可能需要先去掉这些行（`grep -v '^#'`）。
+其余变更没有对应的 KGCL 命令，写成**注释**：一行 `# <原因>: <JSON>`，JSON 是它代表的增量操作，与增量里一致，所以什么都不会丢。这些是：其他属性的改动（`xref`、`comment`、`rdfs:comment` 等，OBO 的 subset 除外）、id 改变、关系的标签和属性、`replaces` 以及不伴随废弃的 `replacedBy` 改动、RDF 以外输入的类型改动、隐式节点（文件里没有声明、只作为关系端点出现的节点），以及新节点或新关系里命令带不下的字段（在命令之后写一条注释）。拆分，以及不是“带替代的废弃”的合并，在它们的改动之前写一条说明。KGCL 无法加引号的文本也写成注释：KGCL 的字符串用单引号括起，没有转义，所以为空、含 `'` 或含换行的标签、同义词和定义都写不出来（例如 `Alzheimer's disease`）。删除定义不需要文本（`remove definition for X`）；修改定义时旧文本无法加引号，就不带旧文本写（`change definition of X to 'new'`，下面两份语法都支持）；`rename` 和同义词命令没有这种写法。kgdiff 会在标准错误输出一条警告，给出写成注释的改动条数，以及有字段留在注释里的新建节点和关系的个数；说明不计在内。OAK（`runoak apply`）会跳过 `#` 开头的行；KGCL 本身没有注释，别的读取方可能需要先去掉这些行（`grep -v '^#'`）。
 
 用了 `--ignore-attr` 时，被忽略属性的改动照样导出，因为增量里照样有它们：这些命令是要把旧版文件变成新版文件的，`--ignore-attr` 只是把这个属性排除在比较之外。它们写在最前面，在所有变更组之前。
 

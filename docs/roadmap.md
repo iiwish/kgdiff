@@ -48,8 +48,11 @@ Last reviewed 2026-12-07, after 0.12.6.
   simpleobo) applied the commands of the `ontology-release` example in both directions, and what
   was left differed only by what the comments say; `unobsolete` stopped it and is a comment
   since 0.12.6. pronto applied them one way and stops at `delete X` the other. Not tried: sqldb
-  and the rest of OAK's implementations, a large ontology, OWL inputs. Attribute
-  changes that `change annotation` could carry are comments; there is no `toKgcl` in JavaScript.
+  and the rest of OAK's implementations, a large ontology, OWL inputs. Of the attribute
+  changes only OBO subset membership is a command (`add X to subset S`, `remove X from subset S`);
+  the rest stay comments: KGCL has no command for xrefs, `consider` or `namespace`, and simpleobo
+  raises `NotImplementedError` at `change annotation` (a `comment` change), which stops `runoak
+  apply`. There is no `toKgcl` in JavaScript.
 - **Two outputs to `/dev/null` in one run** (`--json /dev/null --delta /dev/null`) are refused as
   two outputs to one file; one output there works.
 - **`kgdiff mcp`, after its first release** (#13, experimental): the client of the MCP
