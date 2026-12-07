@@ -152,6 +152,18 @@ for (const hunk of result.hunks) console.log(formatHunk(hunk, result, 'zh-CN').t
 
 只需 `npm install @kgdiff/core`。引擎用 Rust 编写，在 JavaScript 里以 WebAssembly 运行（`@kgdiff/compute`，第一次调用时加载），输出与命令行逐字节相同。详见[在代码中使用引擎](docs/zh/guide/library.md) · [在 Rust 应用中嵌入](docs/zh/guide/embedding.md) · [迁移到 0.11](docs/zh/guide/migrating-to-0.11.md)。
 
+### 交给 AI Agent
+
+```json
+{
+  "mcpServers": {
+    "kgdiff": { "command": "npx", "args": ["-y", "@kgdiff/cli", "mcp"] }
+  }
+}
+```
+
+`kgdiff mcp`（实验性，0.12.5 起）是一个走标准输入输出的 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。修改图谱文件的 Agent 调用 `diff_graphs` 读自己改了什么，拿到的是 `kgdiff --markdown` 的 Markdown 摘要，长度有上限；调用 `write_report` 给你留一份交互式报告。上面这一项就是 MCP 客户端配置文件（`.mcp.json`、`.cursor/mcp.json`）里要写的内容；服务器不发任何网络请求，除了写报告，两个工具都只读。详见[审阅 Agent 对图谱的修改](docs/zh/guide/agent-review.md)。
+
 ## 能识别哪些变化
 
 | 类别     | 符号    | 变化                                  |
@@ -258,7 +270,7 @@ kgdiff 不对 OWL 公理做推理：需要公理级审阅时，可以和 `robot 
 |          |                                                                                                                                                                                                                                                                                       |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **入门** | [kgdiff 是什么？](docs/zh/index.md) · [快速开始](docs/zh/getting-started.md) · [常见问题](docs/zh/faq.md)                                                                                                                                                                             |
-| **指南** | [CI](docs/zh/guide/ci.md) · [git](docs/zh/guide/git.md) · [本体](docs/zh/guide/ontologies.md) · [LLM 图谱](docs/zh/guide/llm-graphs.md) · [匹配](docs/zh/guide/matching.md) · [查看器](docs/zh/guide/viewer.md) · [库](docs/zh/guide/library.md) · [Rust](docs/zh/guide/embedding.md) |
+| **指南** | [CI](docs/zh/guide/ci.md) · [git](docs/zh/guide/git.md) · [本体](docs/zh/guide/ontologies.md) · [LLM 图谱](docs/zh/guide/llm-graphs.md) · [匹配](docs/zh/guide/matching.md) · [查看器](docs/zh/guide/viewer.md) · [库](docs/zh/guide/library.md) · [Rust](docs/zh/guide/embedding.md) · [Agent](docs/zh/guide/agent-review.md) |
 | **参考** | [命令行](docs/zh/cli.md) · [格式](docs/zh/formats.md) · [查看器 API](docs/zh/interaction.md) · [查看器元素](docs/zh/viewer-elements.md) · [增量格式](docs/zh/delta-format.md)                                                                                                         |
 | **原理** | [Architecture](docs/architecture.md) · [Algorithms](docs/algorithms.md) · [Visual language](docs/visual-language.md) · [RFCs](docs/rfcs)（英文）                                                                                                                                      |
 

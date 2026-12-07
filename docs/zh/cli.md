@@ -204,7 +204,7 @@ kgdiff mhd-2026-09.obo mhd-2026-10.obo --kgcl changes.kgcl
 runoak -i simpleobo:mhd-2026-09.obo apply --no-expand --changes-input changes.kgcl -o mhd-applied.obo   # OAK
 ```
 
-给 OAK 加上 `--no-expand`。默认（`--expand`）下 `runoak apply` 会把每条 `obsolete` 展开成更多改动：给标签再加一次 “obsolete ” 前缀，把该节点的子节点重接到它的父节点上，并删除它的关系。kgdiff 的输出已经把新版文件里的这些改动逐条写出来了（它的 `rename … to 'obsolete …'`、`delete edge` 和 `create edge`），再展开一次会改变结果。这个选项按 OAK 的 `cli.py` 里的定义写，kgdiff 的测试没有实际运行 OAK。
+给 OAK 加上 `--no-expand`。默认（`--expand`）下 `runoak apply` 会把每条 `obsolete` 展开成更多改动：给标签再加一次 “obsolete ” 前缀，把该节点的子节点重接到它的父节点上，并删除它的关系。kgdiff 的输出已经把新版文件里的这些改动逐条写出来了（它的 `rename … to 'obsolete …'`、`delete edge` 和 `create edge`），再展开一次会改变结果。kgdiff 的测试没有实际运行 OAK。上面的命令用 OAK 0.7.5 在 `ontology-release` 示例上手工跑过，两个方向都试了：每条命令都能应用，剩下的与目标文件的差别只有注释里说明的那些。请用 `simpleobo`：同一版 OAK 的 `pronto:` 不能应用 `delete X`（抛出 `NotImplementedError`），所以删除节点的变更清单会停在那里。
 
 | kgdiff                          | KGCL                                                       |
 | ------------------------------- | ---------------------------------------------------------- |

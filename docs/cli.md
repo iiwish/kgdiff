@@ -320,8 +320,11 @@ Pass `--no-expand` to OAK. By default (`--expand`) `runoak apply` expands each `
 more changes: it prefixes the label with “obsolete ” once more, rewires the node's children to its
 parents and deletes the node's edges. The kgdiff output already lists each of these changes the
 after file has (its `rename … to 'obsolete …'`, `delete edge` and `create edge`), so expanding
-them again changes the result. The option is as OAK's `cli.py` defines it; kgdiff's tests do
-not run OAK.
+them again changes the result. kgdiff's tests do not run OAK. The command above was run by hand
+with OAK 0.7.5 on the `ontology-release` example, in both directions: every command applied, and
+what was left differed from the target only by what the comments say. Use `simpleobo`: with
+`pronto:` the same OAK applies no `delete X` (it raises `NotImplementedError`), so a change
+list that removes a node stops there.
 
 | kgdiff                                 | KGCL                                                            |
 | -------------------------------------- | --------------------------------------------------------------- |
