@@ -180,12 +180,14 @@ write it as a path (`./completion`).
 
 `kgdiff mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io/) on stdin and
 stdout, for an AI agent to review the graph edits it makes. An MCP client starts it; it takes no
-arguments and exits when its stdin closes. Its two tools run the pipeline of this page:
+arguments and exits when its stdin closes. Its three tools run the pipeline of this page:
 `diff_graphs` returns the Markdown of `--markdown` and the `stats` of `--json`, with at most
-`hunk_limit` hunks listed (default 100), and `write_report` writes the report of `-o` and
-returns its path. Both take `before` and `after` as file paths and the options `format`,
-`match`, `threshold`, `hierarchy` and `ignore_attrs`, with the values of the flags of the same
-name. Relative paths resolve against the server's working directory, `KGDIFF_MAX_INPUT` applies,
+`hunk_limit` hunks listed (default 100); `list_changes` returns the `hunks` of `--json`, a page
+of `limit` at a time from `offset`, each with its title and the delta ops it points to; and
+`write_report` writes the report of `-o` and returns its path. All take `before` and `after` as
+file paths, or the graphs as text in `before_text` and `after_text` (with a format), and the
+options `format`, `before_format`, `after_format`, `match`, `threshold`, `hierarchy` and
+`ignore_attrs`, with the values of the flags of the same name. Relative paths resolve against the server's working directory, `KGDIFF_MAX_INPUT` applies,
 and nothing is fetched from the network. Setup for Claude Code and other clients:
 [Review an agent's graph edits](guide/agent-review.md).
 

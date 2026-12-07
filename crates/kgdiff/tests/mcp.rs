@@ -180,7 +180,7 @@ fn notifications_and_responses_get_no_answer_and_ping_an_empty_result() {
 }
 
 #[test]
-fn lists_the_two_tools_with_their_schemas() {
+fn lists_the_three_tools_with_their_schemas() {
     let (answers, _) = legacy(
         io(),
         &[r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.to_owned()],
@@ -193,16 +193,24 @@ fn lists_the_two_tools_with_their_schemas() {
         .iter()
         .map(|t| t.get("name").and_then(Value::as_str).unwrap())
         .collect();
-    assert_eq!(names, ["diff_graphs", "write_report"]);
+    assert_eq!(names, ["diff_graphs", "list_changes", "write_report"]);
     for tool in tools {
         let schema = tool.get("inputSchema").unwrap();
         assert_eq!(schema.get("type").and_then(Value::as_str), Some("object"));
-        assert!(
-            schema
-                .get("properties")
-                .and_then(|p| p.get("before"))
-                .is_some()
-        );
+        for property in [
+            "before",
+            "after",
+            "before_text",
+            "after_text",
+            "before_format",
+        ] {
+            assert!(
+                schema
+                    .get("properties")
+                    .and_then(|p| p.get(property))
+                    .is_some()
+            );
+        }
         assert!(tool.get("outputSchema").is_some());
         assert_eq!(
             tool.get("annotations").and_then(|a| a.get("openWorldHint")),
@@ -605,6 +613,370 @@ fn write_report_keeps_the_overwrite_check() {
         text(&answers[0], 0)
     );
     assert!(io_after.written.is_empty());
+}
+
+// ─── Graphs passed as text ───────────────────────────────────────────────────
+
+const BEFORE: &str =
+    r#"{"nodes":[{"id":"ada","label":"Ada","note":"x"},{"id":"bob","label":"Bob"}],"edges":[]}"#;
+const AFTER: &str = r#"{"nodes":[{"id":"ada","label":"Ada","note":"y"}],"edges":[]}"#;
+
+#[test]
+fn a_side_passed_as_text_diffs_as_its_file_and_writes_nothing() {
+    let files = || io().file("a.json", BEFORE).file("b.json", AFTER);
+    let (answers, io_after) = legacy(
+        files(),
+        &[
+            call(1, "diff_graphs", r#"{"before":"a.json","after":"b.json"}"#),
+            call(
+                2,
+                "diff_graphs",
+                &format!(
+                    r#"{{"before":"a.json","after_text":{},"format":"json"}}"#,
+                    quoted(AFTER)
+                ),
+            ),
+            call(
+                3,
+                "diff_graphs",
+                &format!(
+                    r#"{{"before_text":{},"before_format":"json","after":"b.json"}}"#,
+                    quoted(BEFORE)
+                ),
+            ),
+            call(
+                4,
+                "list_changes",
+                &format!(
+                    r#"{{"before_text":{},"after_text":{},"format":"json"}}"#,
+                    quoted(BEFORE),
+                    quoted(AFTER)
+                ),
+            ),
+            call(5, "list_changes", r#"{"before":"a.json","after":"b.json"}"#),
+        ],
+    );
+    for answer in &answers {
+        assert!(!is_error(answer), "{}", text(answer, 0));
+    }
+    let stats = |answer: &Value| json::to_string(structured(answer).get("stats").unwrap());
+    assert_eq!(stats(&answers[1]), stats(&answers[0]));
+    assert_eq!(stats(&answers[2]), stats(&answers[0]));
+    // The Markdown names a side passed as text after its argument (`_` escaped).
+    let title = |answer: &Value| text(answer, 0).lines().next().unwrap().to_owned();
+    assert!(
+        title(&answers[0]).contains("a.json → b.json"),
+        "{}",
+        title(&answers[0])
+    );
+    assert!(
+        title(&answers[1]).contains(r"a.json → after\_text"),
+        "{}",
+        title(&answers[1])
+    );
+    assert!(
+        title(&answers[2]).contains(r"before\_text → b.json"),
+        "{}",
+        title(&answers[2])
+    );
+    assert_eq!(
+        json::to_string(structured(&answers[3]).get("hunks").unwrap()),
+        json::to_string(structured(&answers[4]).get("hunks").unwrap())
+    );
+    assert!(io_after.written.is_empty());
+}
+
+#[test]
+fn write_report_takes_a_side_as_text_and_writes_only_the_report() {
+    let (answers, io_after) = legacy(
+        io().file("a.json", BEFORE),
+        &[
+            call(
+                1,
+                "write_report",
+                &format!(
+                    r#"{{"before":"a.json","after_text":{},"format":"json","output":"r.html"}}"#,
+                    quoted(AFTER)
+                ),
+            ),
+            call(
+                2,
+                "write_report",
+                &format!(
+                    r#"{{"before":"a.json","after_text":{},"format":"json","output":"after_text"}}"#,
+                    quoted(AFTER)
+                ),
+            ),
+        ],
+    );
+    assert!(!is_error(&answers[0]), "{}", text(&answers[0], 0));
+    let written: Vec<String> = io_after
+        .written
+        .iter()
+        .map(|(p, _)| p.replace('\\', "/"))
+        .collect();
+    assert_eq!(written, [format!("{CWD}/r.html")]);
+    // An output by the name of a text is refused as one of the inputs.
+    assert!(is_error(&answers[1]));
+    assert!(
+        text(&answers[1], 0)
+            .starts_with("error: output \"after_text\" is the input <after> \"after_text\""),
+        "{}",
+        text(&answers[1], 0)
+    );
+}
+
+#[test]
+fn a_side_takes_a_path_or_a_text_and_a_text_takes_a_format() {
+    let base = io()
+        .file("a.json", BEFORE)
+        .file("before_text", BEFORE)
+        .file("big.json", "x".repeat(100));
+    let after = quoted(AFTER);
+    let (answers, io_after) = legacy(
+        base.var("KGDIFF_MAX_INPUT", "1K"),
+        &[
+            call(
+                1,
+                "diff_graphs",
+                &format!(r#"{{"before":"a.json","before_text":{after},"after":"a.json"}}"#),
+            ),
+            call(2, "diff_graphs", r#"{"after":"a.json"}"#),
+            call(
+                3,
+                "diff_graphs",
+                &format!(r#"{{"before":"a.json","after_text":{after}}}"#),
+            ),
+            call(
+                4,
+                "diff_graphs",
+                &format!(r#"{{"before":"a.json","after_text":{after},"format":"auto"}}"#),
+            ),
+            call(
+                5,
+                "diff_graphs",
+                &format!(
+                    r#"{{"before":"a.json","after_text":{after},"format":"json","after_format":"auto"}}"#
+                ),
+            ),
+            call(
+                6,
+                "diff_graphs",
+                &format!(r#"{{"before":"a.json","after_text":{after},"after_format":"jsn"}}"#),
+            ),
+            call(
+                7,
+                "diff_graphs",
+                r#"{"before":"a.json","after_text":"","format":"json"}"#,
+            ),
+            call(
+                8,
+                "diff_graphs",
+                r#"{"before":"a.json","after_text":{"nodes":[]},"format":"json"}"#,
+            ),
+            call(
+                9,
+                "diff_graphs",
+                &format!(r#"{{"before_text":{after},"after":"before_text","format":"json"}}"#),
+            ),
+            call(
+                10,
+                "diff_graphs",
+                &format!(
+                    r#"{{"before":"a.json","after_text":{},"format":"json"}}"#,
+                    quoted(&" ".repeat(2048))
+                ),
+            ),
+            call(
+                11,
+                "list_changes",
+                r#"{"before":"a.json","after_text":"{\"nodes\":[","format":"json"}"#,
+            ),
+        ],
+    );
+    let expect = [
+        "Pass \"before\" or \"before_text\", not both.",
+        "Missing \"before\": a file path, or the graph as text in \"before_text\".",
+        "\"after_text\" needs a format",
+        "\"after_text\" needs a format",
+        "\"after_text\" needs a format",
+        "for after_format",
+        "<after> \"after_text\" is empty.",
+        "\"after_text\" is a string.",
+        "\"after\" is the file \"before_text\"",
+        "KGDIFF_MAX_INPUT",
+        "\"after_text\"",
+    ];
+    assert_eq!(answers.len(), expect.len());
+    for (answer, needle) in answers.iter().zip(expect) {
+        assert!(is_error(answer), "{}", json::to_string(answer));
+        assert!(
+            text(answer, 0).contains(needle),
+            "{needle} not in {}",
+            text(answer, 0)
+        );
+        assert!(result(answer).get("structuredContent").is_none());
+    }
+    assert!(io_after.written.is_empty());
+}
+
+// ─── list_changes ────────────────────────────────────────────────────────────
+
+/// A `list_changes` hunk without the fields `--json`'s hunks do not have.
+fn json_hunk(hunk: &Value) -> String {
+    let mut hunk = hunk.as_object().unwrap().clone();
+    for key in ["title", "subtitle", "changes"] {
+        hunk.remove(key);
+    }
+    json::to_string(&Value::Object(hunk))
+}
+
+#[test]
+fn list_changes_pages_through_the_hunks_of_json() {
+    let (d, _) = dataset_arguments("enterprise-kg").unwrap();
+    let diff = run_with(&d.argv(&["--json"]), io());
+    assert_eq!(diff.code, 0);
+    let expected = json::parse(&diff.stdout).unwrap();
+    let hunks = expected.get("hunks").and_then(Value::as_array).unwrap();
+    let ops = expected
+        .get("delta")
+        .and_then(|d| d.get("ops"))
+        .and_then(Value::as_array)
+        .unwrap();
+    assert!(hunks.len() > 3, "{} hunks", hunks.len());
+
+    let page = |id: usize, offset: usize| {
+        call(
+            id,
+            "list_changes",
+            &format!(
+                r#"{{"before":{},"after":{},"offset":{offset},"limit":3}}"#,
+                quoted(&d.before),
+                quoted(&d.after)
+            ),
+        )
+    };
+    let mut listed: Vec<Value> = Vec::new();
+    let mut offset = 0;
+    let mut pages = 0;
+    loop {
+        let (answers, _) = legacy(io(), &[page(1, offset)]);
+        let answer = &answers[0];
+        assert!(!is_error(answer), "{}", text(answer, 0));
+        let s = structured(answer);
+        assert_eq!(text(answer, 1), json::to_string(s));
+        assert_eq!(
+            s.get("total").and_then(Value::as_f64),
+            Some(hunks.len() as f64)
+        );
+        assert_eq!(s.get("offset").and_then(Value::as_f64), Some(offset as f64));
+        let items = s.get("hunks").and_then(Value::as_array).unwrap();
+        assert!(!items.is_empty() && items.len() <= 3);
+        for item in items {
+            assert!(text(answer, 0).contains(item.get("title").and_then(Value::as_str).unwrap()));
+        }
+        listed.extend(items.iter().cloned());
+        pages += 1;
+        match s.get("next_offset") {
+            Some(Value::Null) => {
+                assert!(text(answer, 0).ends_with("This is the last page."));
+                break;
+            }
+            Some(next) => {
+                offset = kgdiff_core::util::f64_to_count(next.as_f64().unwrap());
+                assert_eq!(offset, listed.len());
+                assert!(text(answer, 0).ends_with(&format!("Next page: offset {offset}.")));
+            }
+            None => panic!("no next_offset"),
+        }
+    }
+    assert!(pages >= 2);
+    // The pages together are the hunks of --json, each with the ops it points to.
+    let got: Vec<String> = listed.iter().map(json_hunk).collect();
+    let want: Vec<String> = hunks.iter().map(json::to_string).collect();
+    assert_eq!(got, want);
+    for item in &listed {
+        let changes: Vec<String> = item
+            .get("changes")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .map(json::to_string)
+            .collect();
+        let pointed: Vec<String> = item
+            .get("ops")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .map(|i| json::to_string(&ops[kgdiff_core::util::f64_to_count(i.as_f64().unwrap())]))
+            .collect();
+        assert_eq!(changes, pointed);
+    }
+
+    // Past the end: no hunks and no next page.
+    let (answers, _) = legacy(io(), &[page(1, hunks.len() + 5)]);
+    let s = structured(&answers[0]);
+    assert_eq!(
+        s.get("hunks").and_then(Value::as_array).map(<[Value]>::len),
+        Some(0)
+    );
+    assert_eq!(s.get("next_offset"), Some(&Value::Null));
+}
+
+#[test]
+fn list_changes_has_a_default_page_and_checks_its_paging_arguments() {
+    let files = || io().file("a.json", BEFORE).file("b.json", BEFORE);
+    let (answers, _) = legacy(
+        files(),
+        &[
+            call(1, "list_changes", r#"{"before":"a.json","after":"b.json"}"#),
+            call(
+                2,
+                "list_changes",
+                r#"{"before":"a.json","after":"b.json","limit":0}"#,
+            ),
+            call(
+                3,
+                "list_changes",
+                r#"{"before":"a.json","after":"b.json","limit":201}"#,
+            ),
+            call(
+                4,
+                "list_changes",
+                r#"{"before":"a.json","after":"b.json","offset":-1}"#,
+            ),
+            call(
+                5,
+                "list_changes",
+                r#"{"before":"a.json","after":"b.json","offset":"2"}"#,
+            ),
+            call(
+                6,
+                "list_changes",
+                r#"{"before":"a.json","after":"b.json","hunk_limit":2}"#,
+            ),
+        ],
+    );
+    assert!(!is_error(&answers[0]));
+    assert_eq!(text(&answers[0], 0), "The graphs are the same: no hunks.");
+    let s = structured(&answers[0]);
+    assert_eq!(s.get("total").and_then(Value::as_f64), Some(0.0));
+    assert_eq!(s.get("next_offset"), Some(&Value::Null));
+    let expect = [
+        "\"limit\" is a whole number from 1 to 200",
+        "\"limit\" is a whole number from 1 to 200",
+        "\"offset\" is a whole number",
+        "\"offset\" is a whole number",
+        "Unknown argument \"hunk_limit\" for list_changes",
+    ];
+    for (answer, needle) in answers[1..].iter().zip(expect) {
+        assert!(is_error(answer), "{}", json::to_string(answer));
+        assert!(
+            text(answer, 0).contains(needle),
+            "{needle} not in {}",
+            text(answer, 0)
+        );
+    }
 }
 
 // ─── The real process ────────────────────────────────────────────────────────

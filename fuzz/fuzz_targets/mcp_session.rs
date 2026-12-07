@@ -1,9 +1,10 @@
 //! `kgdiff mcp` over a whole session: the input is what the client writes on stdin (one JSON-RPC
 //! message per line, framing included), served by `kgdiff::cli::run` with the in-memory
 //! `MemoryIo`. The working directory holds a few small graphs (JSON, Turtle / N-Triples, OBO), so
-//! `diff_graphs` and `write_report` reach the read, diff, Markdown and HTML paths, not only the
-//! argument errors; `MemoryIo` injects a stand-in viewer bundle, so `write_report` succeeds without
-//! the `embed-viewer` feature. Nothing reaches the real file system or the network.
+//! `diff_graphs`, `list_changes` and `write_report` (with paths or graphs passed as text) reach the
+//! read, diff, Markdown, hunk and HTML paths, not only the argument errors; `MemoryIo` injects a
+//! stand-in viewer bundle, so `write_report` succeeds without the `embed-viewer` feature. Nothing
+//! reaches the real file system or the network.
 //!
 //! Asserts the server's contract:
 //! - it never panics, a tool call's included: libfuzzer-sys installs a panic hook that aborts

@@ -374,9 +374,9 @@ const MCP: &[Section] = &[
         note: Some(
             "Experimental. Serves the Model Context Protocol on stdin and stdout, for an AI agent \
              to review the graph edits it makes: the client starts it and sends one JSON-RPC \
-             message per line. Its tools read files and never use the network. Relative paths \
-             resolve against the directory it was started in, and KGDIFF_MAX_INPUT limits each \
-             input as it does for a diff.",
+             message per line. Its tools read files, or graphs passed as text, and never use the \
+             network. Relative paths resolve against the directory it was started in, and \
+             KGDIFF_MAX_INPUT limits each input as it does for a diff.",
         ),
         entries: &[],
     },
@@ -387,6 +387,10 @@ const MCP: &[Section] = &[
             e(
                 "diff_graphs",
                 "Compare two graph files: the Markdown of --markdown and the counts",
+            ),
+            e(
+                "list_changes",
+                "The hunks of --json, a page at a time, with their titles and delta ops",
             ),
             e(
                 "write_report",
