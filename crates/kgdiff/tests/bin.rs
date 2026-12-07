@@ -97,9 +97,11 @@ fn stops_quietly_when_stdout_closes_early() {
     assert_eq!(String::from_utf8(out.stderr).unwrap(), "");
 }
 
-#[cfg(unix)]
+/// The file that drops what is written to it: `/dev/null`, and `NUL` on Windows.
+const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
 #[test]
-fn apply_verify_target_writes_to_dev_null() {
+fn apply_verify_target_writes_to_the_null_device() {
     // `apply --verify-target -o /dev/null`: check a delta in automation and keep nothing. A
     // device cannot be replaced by renaming a temporary file over it, so it is written in place.
     let d = dataset("schema-vocab");
@@ -115,31 +117,30 @@ fn apply_verify_target_writes_to_dev_null() {
             "-",
             "--verify-target",
             "-o",
-            "/dev/null",
+            NULL_DEVICE,
         ],
         Some(delta.as_bytes()),
     );
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(stdout, "");
     assert!(stderr.contains("Wrote patched graph"), "{stderr}");
-    assert!(stderr.contains("/dev/null"), "{stderr}");
+    assert!(stderr.contains(NULL_DEVICE), "{stderr}");
     // A graph the delta does not lead to still fails, and still exits 2.
     let (code, _, stderr) = kgdiff(
-        &["apply", &d.after, "-", "--verify-target", "-o", "/dev/null"],
+        &["apply", &d.after, "-", "--verify-target", "-o", NULL_DEVICE],
         Some(delta.as_bytes()),
     );
     assert_eq!(code, 2, "{stderr}");
 }
 
-#[cfg(unix)]
 #[test]
-fn writes_every_output_to_dev_null() {
+fn writes_every_output_to_the_null_device() {
     let d = dataset("schema-vocab");
     // Not `-o`: a diff's HTML report needs the viewer bundle, which a fresh checkout has not built.
     for output in ["--json", "--delta", "--markdown", "--kgcl"] {
         let mut argv = vec![d.before.as_str(), d.after.as_str()];
         argv.extend(d.flags.iter().map(String::as_str));
-        argv.extend([output, "/dev/null", "-q"]);
+        argv.extend([output, NULL_DEVICE, "-q"]);
         let (code, stdout, stderr) = kgdiff(&argv, None);
         assert_eq!(code, 0, "{output}: {stderr}");
         assert_eq!(stdout, "", "{output}");
