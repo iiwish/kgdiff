@@ -64,8 +64,10 @@ cargo build --release -p kgdiff && pnpm conformance:replay
 
 `fuzz/` holds [cargo-fuzz](https://rust-fuzz.github.io/book/cargo-fuzz.html) targets for what
 kgdiff reads from untrusted files: `parse_graph` (every format, and auto-detection), `detect_format`,
-`json_parse`, `diff_from_json`, `unpack_diff_json`, `delta` (read, invert, apply) and `diff`. It is
-outside the workspace, so `cargo build` and `cargo test` never need it. It needs a nightly
+`json_parse`, `diff_from_json`, `unpack_diff_json`, `delta` (read, invert, apply) and `diff`; and
+`mcp_session`, the lines a client writes to `kgdiff mcp` (whole sessions against an in-memory
+`MemoryIo`, both tools included). It is outside the workspace, so `cargo build` and `cargo test`
+never need it. It needs a nightly
 toolchain and `cargo install cargo-fuzz --locked`.
 
 ```sh
