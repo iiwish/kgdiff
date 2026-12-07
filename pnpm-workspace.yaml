@@ -11,7 +11,7 @@ overrides:
   # vite 6.4 requires). Drop this once a stable VitePress depends on a patched vite.
   vitepress>vite: 6.4.5
   # API Extractor (development only: the API reports) pins minimatch 10.2.3, which has a denial of
-  # service advisory fixed in 11.0.1; 11.0.0 to 11.0.7 have two more, fixed in 11.0.8. API
-  # Extractor calls only `minimatch(name, pattern)`, which 11 keeps. Drop this once API Extractor
-  # depends on a patched minimatch.
-  "@microsoft/api-extractor>minimatch": 11.0.9
+  # service advisory fixed in 11.0.1; 11.0.0 to 11.0.9 have three more, the last fixed in
+  # 11.0.10. API Extractor calls only `minimatch(name, pattern)`, which 11 keeps. Drop this once
+  # API Extractor depends on a patched minimatch.
+  "@microsoft/api-extractor>minimatch": 11.0.10
