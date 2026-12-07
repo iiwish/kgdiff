@@ -11,10 +11,14 @@ breaks the API, or that changes what kgdiff writes for an input it already reads
 next minor (0.13). Patch releases come on Tuesdays, and on Thursdays when a fix that users run into or an
 addition a host is waiting for is ready ([Releasing](releasing.md#day-to-day)).
 
-Last reviewed 2026-12-01, after 0.12.5.
+Last reviewed 2026-12-07, after 0.12.6.
 
 ## Released
 
+- **0.12.6** (2026-12-07): `--kgcl` writes a node that is no longer deprecated as a comment,
+  since OAK applies no `unobsolete`; `kgdiff mcp` in the README's quick start, and a fuzz target
+  for the messages it reads
+  ([release notes](https://github.com/iiwish/kgdiff/releases/tag/v0.12.6)).
 - **0.12.5** (2026-12-01): `kgdiff mcp`, an MCP server for an agent to review the graph edits
   it makes (experimental), and a guide to comparing two Microsoft GraphRAG runs
   ([release notes](https://github.com/iiwish/kgdiff/releases/tag/v0.12.5)).
@@ -43,7 +47,8 @@ Last reviewed 2026-12-01, after 0.12.5.
 - **KGCL export, after its first release** (#10, experimental): OAK 0.7.5 (`runoak apply`,
   simpleobo) applied the commands of the `ontology-release` example in both directions, and what
   was left differed only by what the comments say; `unobsolete` stopped it and is a comment
-  since. Not tried: another implementation of OAK, a large ontology, OWL inputs. Attribute
+  since 0.12.6. pronto applied them one way and stops at `delete X` the other. Not tried: sqldb
+  and the rest of OAK's implementations, a large ontology, OWL inputs. Attribute
   changes that `change annotation` could carry are comments; there is no `toKgcl` in JavaScript.
 - **`NUL` as an output on Windows** is untested: `-o /dev/null` works on Unix since 0.12.4.
 - **Two outputs to `/dev/null` in one run** (`--json /dev/null --delta /dev/null`) are refused as
@@ -51,7 +56,8 @@ Last reviewed 2026-12-01, after 0.12.5.
 - **`kgdiff mcp`, after its first release** (#13, experimental): the client of the MCP
   TypeScript SDK (1.29.0, MCP 2025-11-25) called both tools after an `initialize` handshake, also
   with the server started from the published package (`npx -y @kgdiff/cli@0.12.5 mcp`). No
-  client has called it by MCP 2026-07-28, without a handshake: only the tests have. The guide's
+  client has called it by MCP 2026-07-28, without a handshake: only the tests and the fuzz
+  target `mcp_session` have. The guide's
   `claude mcp add` and Cursor snippets were not run. Not done:
   the client's roots (paths resolve against the working directory), inline graph text with a
   `format`, `list_changes`, and any tool that writes a graph.
