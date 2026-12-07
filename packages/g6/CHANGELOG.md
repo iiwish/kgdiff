@@ -1,5 +1,12 @@
 # @kgdiff/g6
 
+## 0.12.6
+
+### Patch Changes
+
+- @kgdiff/core@0.12.6
+  - @kgdiff/scene@0.12.6
+
 ## 0.12.5
 
 ### Patch Changes

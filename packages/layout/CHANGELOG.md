@@ -1,5 +1,12 @@
 # @kgdiff/layout
 
+## 0.12.6
+
+### Patch Changes
+
+- @kgdiff/compute@0.12.6
+  - @kgdiff/core@0.12.6
+
 ## 0.12.5
 
 ### Patch Changes
