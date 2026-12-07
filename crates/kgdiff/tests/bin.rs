@@ -146,3 +146,50 @@ fn writes_every_output_to_the_null_device() {
         assert_eq!(stdout, "", "{output}");
     }
 }
+
+// TEMPORARY: what Windows says about NUL, step by step.
+#[cfg(windows)]
+#[test]
+fn zz_probe_nul() {
+    use std::io::Write;
+    for path in ["NUL", r"\\.\NUL"] {
+        let abs = std::env::current_dir().unwrap().join(path);
+        for p in [std::path::PathBuf::from(path), abs] {
+            let m = std::fs::metadata(&p);
+            eprintln!(
+                "PROBE {p:?} metadata: {:?}",
+                m.as_ref()
+                    .map(|m| (m.is_file(), m.is_dir(), m.len(), m.file_type()))
+            );
+            eprintln!("PROBE {p:?} canonicalize: {:?}", std::fs::canonicalize(&p));
+            let h = winapi_util::Handle::from_path_any(&p);
+            eprintln!("PROBE {p:?} handle: {:?}", h.as_ref().map(|_| ()));
+            if let Ok(h) = h {
+                eprintln!(
+                    "PROBE {p:?} information: {:?}",
+                    winapi_util::file::information(&h)
+                        .map(|i| (i.volume_serial_number(), i.file_index()))
+                );
+                eprintln!(
+                    "PROBE {p:?} type: {:?}",
+                    winapi_util::file::typ(&h).map(|t| (
+                        t.is_disk(),
+                        t.is_char(),
+                        t.is_pipe(),
+                        t.is_unknown()
+                    ))
+                );
+            }
+            let f = std::fs::OpenOptions::new().write(true).open(&p);
+            eprintln!("PROBE {p:?} open: {:?}", f.as_ref().map(|_| ()));
+            if let Ok(mut f) = f {
+                eprintln!(
+                    "PROBE {p:?} write: {:?} flush: {:?}",
+                    f.write_all(b"x"),
+                    f.flush()
+                );
+            }
+        }
+    }
+    panic!("probe");
+}
