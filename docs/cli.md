@@ -324,7 +324,8 @@ parents and deletes the node's edges. The kgdiff output already lists each of th
 after file has (its `rename … to 'obsolete …'`, `delete edge` and `create edge`), so expanding
 them again changes the result. kgdiff's tests do not run OAK. The command above was run by hand
 with OAK 0.7.5 on the `ontology-release` example, in both directions: every command applied, and
-what was left differed from the target only by what the comments say. Use `simpleobo`: with
+what was left differed from the target only by what the comments say. The subset commands were
+applied the same way, on that example with subsets added and removed. Use `simpleobo`: with
 `pronto:` the same OAK applies no `delete X` (it raises `NotImplementedError`), so a change
 list that removes a node stops there.
 
@@ -341,6 +342,7 @@ list that removes a node stops there.
 | definition changed                     | `change definition of X from 'a' to 'b'`                        |
 | definition removed                     | `remove definition for X`                                       |
 | type added / removed (RDF inputs)      | `create edge X rdf:type T` / `delete edge X rdf:type T`         |
+| OBO `subset` added / removed           | `add X to subset S` / `remove X from subset S`                  |
 
 Definitions are the attributes `def` (OBO), `definition`, `IAO:0000115` and `skos:definition`.
 A move (one parent replaced by another) is its `delete edge S P OLD` and `create edge S P NEW`,
@@ -348,6 +350,15 @@ not KGCL's `move`: OAK's simpleobo implementation only logs a warning for a move
 nothing, and its SQL implementation raises `NotImplementedError`. A node that is no longer
 deprecated is a comment, not KGCL's `unobsolete X`: no implementation of OAK 0.7.5 applies it,
 and with simpleobo `runoak apply` stops there with a `NotImplementedError` and writes nothing.
+
+Of the other attribute changes only OBO `subset` membership has a command simpleobo applies.
+A subset KGCL cannot write as it is is a comment: one that is empty, starts with a quote or `<`,
+is a URL or comes twice in the list (the parser strips quotes and angle brackets and compacts a
+URL), and so is a subset change of a node written `<iri>` (the parser reads such a command with
+no node when it cannot compact the IRI). KGCL has no command for xrefs, `consider`,
+`namespace`, definition xrefs and the like. It has `change annotation`, but simpleobo raises
+`NotImplementedError` at it (OAK 0.7.5), which stops `runoak apply`, so a `comment` change stays
+a comment.
 
 KGCL cannot change an id. An id change is a comment, and every command names a node by its id
 in the before file, the file the commands apply to: after `A:1` became `A:2`, the label change
@@ -365,11 +376,11 @@ these tags is a comment too.)
 
 The rest has no KGCL command and becomes a **comment**, a line `# <why>: <JSON>` that holds the
 delta operation it stands for, as the delta has it, so nothing is dropped: other attribute
-changes (`xref`, `comment`, `rdfs:comment`, …), id changes, edge labels and attributes,
-`replaces` and a `replacedBy` change without obsoletion, type changes outside RDF, implicit nodes
-(edge endpoints the file does not declare), and the fields of a new node or edge that its
-command cannot carry (a comment after the command). A split, and a merge that is not an
-obsoletion with replacement, get a note before their changes. A text KGCL cannot quote is a
+changes (`xref`, `comment`, `rdfs:comment`, …, but OBO subsets), id changes, edge labels and
+attributes, `replaces` and a `replacedBy` change without obsoletion, type changes outside RDF,
+implicit nodes (edge endpoints the file does not declare), and the fields of a new node or edge
+that its command cannot carry (a comment after the command). A split, and a merge that is not
+an obsoletion with replacement, get a note before their changes. A text KGCL cannot quote is a
 comment too: KGCL's strings are single-quoted with no escapes, so a label, synonym or
 definition that is empty or holds a `'` or a line break cannot be written (`Alzheimer's
 disease`). A removed definition needs no text (`remove definition for X`), and a changed one
