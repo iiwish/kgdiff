@@ -40,9 +40,11 @@ Last reviewed 2026-12-01, after 0.12.5.
   values, with a warning. Undecided whether to keep them as fields.
 - **Fixtures written by yEd and Gephi.** The NetworkX fixtures of the GraphML and GEXF readers
   are what NetworkX 3.7 writes (#165); nothing was run through yEd or Gephi.
-- **KGCL export, after its first release** (#10, experimental): the commands were parsed by
-  `kgcl-schema` and by the grammar, but not applied with OAK (`runoak apply`); attribute changes
-  that `change annotation` could carry are comments; there is no `toKgcl` in JavaScript.
+- **KGCL export, after its first release** (#10, experimental): OAK 0.7.5 (`runoak apply`,
+  simpleobo) applied the commands of the `ontology-release` example in both directions, and what
+  was left differed only by what the comments say; `unobsolete` stopped it and is a comment
+  since. Not tried: another implementation of OAK, a large ontology, OWL inputs. Attribute
+  changes that `change annotation` could carry are comments; there is no `toKgcl` in JavaScript.
 - **`NUL` as an output on Windows** is untested: `-o /dev/null` works on Unix since 0.12.4.
 - **Two outputs to `/dev/null` in one run** (`--json /dev/null --delta /dev/null`) are refused as
   two outputs to one file; one output there works.

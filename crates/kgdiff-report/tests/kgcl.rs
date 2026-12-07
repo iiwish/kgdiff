@@ -247,7 +247,7 @@ fn obsoletes_with_a_replacement() {
 }
 
 #[test]
-fn obsoletes_and_unobsoletes() {
+fn obsoletes_and_leaves_an_unobsoletion_as_a_comment() {
     let k = kgcl(
         &graph(
             r#"{"id":"GO:1","label":"a"},{"id":"GO:2","label":"b","deprecated":true}"#,
@@ -258,7 +258,15 @@ fn obsoletes_and_unobsoletes() {
             "",
         ),
     );
-    assert_eq!(lines(&k), ["obsolete GO:1", "unobsolete GO:2"]);
+    // OAK applies no `unobsolete`: `runoak apply` stops at it and writes nothing.
+    assert_eq!(
+        lines(&k),
+        [
+            "obsolete GO:1",
+            r#"# OAK applies no unobsolete (runoak apply stops at it); set the node not obsolete by hand: {"op":"node.set","id":"GO:2","field":"deprecated","from":true,"to":false}"#,
+        ]
+    );
+    assert_eq!((k.commands, k.unexported), (1, 1));
 }
 
 #[test]
