@@ -1,6 +1,6 @@
 {
   "name": "@kgdiff/core",
-  "version": "0.12.5",
+  "version": "0.12.6",
   "description": "Semantic diff engine for knowledge graphs: matching, change classification, hunks and invertible deltas.",
   "keywords": [
     "kgdiff",
