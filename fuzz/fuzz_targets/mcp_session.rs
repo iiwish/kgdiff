@@ -8,8 +8,9 @@
 //! Asserts the server's contract:
 //! - it never panics, a tool call's included: libfuzzer-sys installs a panic hook that aborts
 //!   before unwinding, so the `catch_unwind` around tool calls in `mcp.rs` catches nothing here
-//!   and a panic is reported as a crash. In case that ever changes, a result carrying the
-//!   "This is a bug in kgdiff" message of a caught panic fails too;
+//!   and a panic is reported as a crash. In case that ever changes, a result whose text starts
+//!   as the message of a caught panic does ("error: Unexpected error: ") fails too. Only the
+//!   start counts: a message quotes what the client sent, so the words may appear inside one;
 //! - it never hangs (libFuzzer's `-timeout`) and ends with exit code 0 when stdin closes;
 //! - stdout is whole lines, each one complete JSON value: a JSON-RPC 2.0 object with an `id`,
 //!   and at most one per line read;
@@ -51,7 +52,8 @@ const FILES: [(&str, &str); 6] = [
     ),
 ];
 
-const CAUGHT_PANIC: &str = "This is a bug in kgdiff";
+/// How `mcp.rs` starts the text of a tool call that panicked.
+const CAUGHT_PANIC: &str = "error: Unexpected error: ";
 
 fuzz_target!(|data: &[u8]| {
     let mut io = MemoryIo::new(CWD);
@@ -84,8 +86,17 @@ fuzz_target!(|data: &[u8]| {
             "{line}"
         );
         assert!(answer.contains_key("id"), "no id: {line}");
-        assert!(!line.contains(CAUGHT_PANIC), "a tool call panicked: {line}");
         let result = answer.get("result");
+        let text = result
+            .and_then(|r| r.get("content"))
+            .and_then(Value::as_array)
+            .and_then(|blocks| blocks.first())
+            .and_then(|block| block.get("text"))
+            .and_then(Value::as_str);
+        assert!(
+            !text.is_some_and(|t| t.starts_with(CAUGHT_PANIC)),
+            "a tool call panicked: {line}"
+        );
         if result.and_then(|r| r.get("isError")) == Some(&Value::Bool(false))
             && let Some(path) = result
                 .and_then(|r| r.get("structuredContent"))
