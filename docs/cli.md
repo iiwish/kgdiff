@@ -68,10 +68,10 @@ stdout. `--json`, `--delta`, `--markdown` and `--kgcl` take an optional file (`-
 
 Output files are written atomically (a temporary file in the same directory, then rename;
 existing permissions are kept). An output that exists and is not a regular file, such as
-`/dev/null` or a named pipe, is written in place instead. Outputs never overwrite an input —
-compared by (device, inode), so case variants on case-insensitive file systems, symlinks and hard
-links are caught — and two outputs never share a file; `kgdiff apply` applies the same rule to
-`-o`. `--open` without `-o` writes into a fresh private temporary directory (`mkdtemp`).
+`/dev/null` (`NUL` on Windows) or a named pipe, is written in place instead. Outputs never
+overwrite an input — compared by (device, inode), so case variants on case-insensitive file
+systems, symlinks and hard links are caught — and two outputs never share a file; `kgdiff apply`
+applies the same rule to `-o`. `--open` without `-o` writes into a fresh private temporary directory (`mkdtemp`).
 
 ### Diff options
 
