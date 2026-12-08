@@ -75,7 +75,7 @@ Last reviewed 2026-12-07, after 0.12.6.
 Not before the end of December 2026: a breaking release comes no more often than about every
 six to eight weeks, and 0.12.0 was 2026-11-13. Three of these are about what a graph holds
 (direction, ids, edge identity) and are designed together, before any of them is written, in
-[RFC 0004](rfcs/0004-what-a-graph-holds.md) (a draft with open decisions).
+[RFC 0004](rfcs/0004-what-a-graph-holds.md) (accepted, not started).
 
 | Item                                                                                                                                                                                                                                                                                                                                                                                                                                             | Why it waits for 0.13                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
