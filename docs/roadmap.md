@@ -11,10 +11,14 @@ breaks the API, or that changes what kgdiff writes for an input it already reads
 next minor (0.13). Patch releases come on Tuesdays, and on Thursdays when a fix that users run into or an
 addition a host is waiting for is ready ([Releasing](releasing.md#day-to-day)).
 
-Last reviewed 2026-12-07, after 0.12.6.
+Last reviewed 2026-12-10, after 0.12.7.
 
 ## Released
 
+- **0.12.7** (2026-12-10): `kgdiff mcp` takes a graph as text and has a third tool,
+  `list_changes`, for the hunks a page at a time; `NUL` is an output on Windows; `--kgcl` writes
+  a change of an OBO term's subsets as commands
+  ([release notes](https://github.com/iiwish/kgdiff/releases/tag/v0.12.7)).
 - **0.12.6** (2026-12-07): `--kgcl` writes a node that is no longer deprecated as a comment,
   since OAK applies no `unobsolete`; `kgdiff mcp` in the README's quick start, and a fuzz target
   for the messages it reads
@@ -49,7 +53,8 @@ Last reviewed 2026-12-07, after 0.12.6.
   was left differed only by what the comments say; `unobsolete` stopped it and is a comment
   since 0.12.6. pronto applied them one way and stops at `delete X` the other. Not tried: sqldb
   and the rest of OAK's implementations, a large ontology, OWL inputs. Of the attribute
-  changes only OBO subset membership is a command (`add X to subset S`, `remove X from subset S`);
+  changes only OBO subset membership is a command (`add X to subset S`, `remove X from subset S`,
+  since 0.12.7);
   the rest stay comments: KGCL has no command for xrefs, `consider` or `namespace`, and simpleobo
   raises `NotImplementedError` at `change annotation` (a `comment` change), which stops `runoak
   apply`. There is no `toKgcl` in JavaScript.
@@ -61,8 +66,8 @@ Last reviewed 2026-12-07, after 0.12.6.
   client has called it by MCP 2026-07-28, without a handshake: only the tests and the fuzz
   target `mcp_session` have. The guide's
   `claude mcp add` and Cursor snippets were not run. Graphs passed as text (`before_text`,
-  `after_text`) and `list_changes` (pages of `--json`'s hunks) are in the next patch; no MCP
-  client has called them yet. Not done: the client's roots (paths resolve against the working
+  `after_text`) and `list_changes` (pages of `--json`'s hunks) are in 0.12.7; the SDK's client
+  called them on a build before the release, not from the published package. Not done: the client's roots (paths resolve against the working
   directory), filters on `list_changes`, and any tool that writes a graph.
 - **Native binaries on GitHub releases and a Homebrew formula.** The workflow is ready
   ([Releasing](releasing.md#native-binaries-and-crates)); it needs the `native` environment,
