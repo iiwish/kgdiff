@@ -1,5 +1,13 @@
 # @kgdiff/cli
 
+## 0.12.7
+
+### Patch Changes
+
+- 620e2e0: `--kgcl` (experimental) writes a change of an OBO term's `subset` clauses as `add X to subset S` and `remove X from subset S`, where it wrote a comment, and a created term's subsets after its `create node`. OAK 0.7.5 (`runoak apply`, simpleobo) applies them; a subset KGCL cannot write as it is (empty, quoted, a URL, or twice in the list) stays a comment. The other attribute changes stay comments: KGCL has no command for xrefs, `consider` or `namespace`, and simpleobo stops at `change annotation` with a `NotImplementedError`.
+- 9427a57: `kgdiff mcp` (experimental, #13) has a third tool and takes graphs as text. `list_changes` returns the `hunks` of `kgdiff --json` a page at a time (`offset`, and `limit`, default 50, at most 200; the result has `total` and `next_offset`), each with its `title`, `subtitle` and `changes`, the delta ops it points to, for a change too large for the Markdown of `diff_graphs`. Every tool takes a side as text in `before_text` or `after_text` instead of a path, with a format in `format` or in the new `before_format` / `after_format`; the text is not written to disk, and messages call it by its argument. Calls that worked before return what they returned.
+- 44a460d: On Windows, `NUL` is an output like `/dev/null` on Unix (`-o NUL`, `--json NUL`, `kgdiff apply --verify-target -o NUL`). It failed with `Unexpected error: Incorrect function.`: Windows gives no metadata for a device, so the check that an output is not an input stopped there. A device or a pipe is now written in place, and it is never taken for an input.
+
 ## 0.12.6
 
 ### Patch Changes

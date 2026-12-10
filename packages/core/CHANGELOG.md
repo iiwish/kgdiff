@@ -1,5 +1,11 @@
 # @kgdiff/core
 
+## 0.12.7
+
+### Patch Changes
+
+- @kgdiff/compute@0.12.7
+
 ## 0.12.6
 
 ### Patch Changes
