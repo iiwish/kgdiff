@@ -1,5 +1,7 @@
 # Ontologies: OBO and OWL
 
+For a pull request workflow that compares edit files, see [Review an ODK ontology](odk.md).
+
 ## Formats
 
 kgdiff reads OBO 1.4, and OWL ontologies serialized as RDF: RDF/XML (the `.owl` files Protégé
