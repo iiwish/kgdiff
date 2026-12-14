@@ -381,8 +381,22 @@ jobs:
           name: viewer-assets
           path: crates/kgdiff-report/assets/
       - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
+        if: runner.os != 'Windows'
         with:
           tool: cargo-dist@0.31.0
+      # install-action bootstraps cargo-binstall with unzip, missing on Windows runners.
+      - name: Install cargo-dist 0.31.0 on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'cargo-dist.zip'
+          $bin = Join-Path $env:RUNNER_TEMP 'cargo-dist'
+          Invoke-WebRequest 'https://github.com/axodotdev/cargo-dist/releases/download/v0.31.0/cargo-dist-x86_64-pc-windows-msvc.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'a14e17557b269b101405e0cc6b647581d56313c954a51c7fddd423bba21e17b2') {
+            throw 'cargo-dist checksum mismatch'
+          }
+          Expand-Archive -Path $zip -DestinationPath $bin
+          $bin >> $env:GITHUB_PATH
       - name: Install the target's system packages
         if: matrix.packages_install != null
         shell: bash
