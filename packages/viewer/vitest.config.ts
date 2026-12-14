@@ -1,20 +1,11 @@
-import { fileURLToPath } from 'node:url';
 import { defineProject } from 'vitest/config';
 import { alias } from '../../vitest.shared.ts';
 
 export default defineProject({
   resolve: {
-    alias: [
-      ...alias,
-      // The Svelte recipe's test mounts a component: Svelte's `mount` is in its browser entry,
-      // and Node's resolution picks the server one.
-      {
-        find: /^svelte$/,
-        replacement: fileURLToPath(
-          new URL('../../node_modules/svelte/src/index-client.js', import.meta.url),
-        ),
-      },
-    ],
+    alias,
+    // The Svelte recipe needs the browser exports for both mount and DOM initialization.
+    conditions: ['browser'],
   },
   test: {
     name: 'viewer',
