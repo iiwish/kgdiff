@@ -7,7 +7,8 @@ calls three tools that compare two versions of a graph file.
 
 `kgdiff mcp` is **experimental**: its tools, their arguments and their results may change in a
 minor release ([Versioning](../versioning.md#experimental-apis)). It needs kgdiff 0.12.5 or
-later; `list_changes` and graphs passed as text need 0.12.7.
+later; `list_changes` and graphs passed as text need 0.12.7. Check `tools/list` for the optional
+`list_changes` filters before using them with an older server.
 
 ## Set it up
 
@@ -68,7 +69,30 @@ list). `write_report` also takes `output` (required) and `title`.
 that a large change does not fill the agent's context. The Markdown then ends with how many
 more there are, and `hunks.omitted` has the number. To read all of them, call `list_changes`.
 
-### Pages of `list_changes`
+### Filters and pages of `list_changes`
+
+To see just the relation changes involving `ENTERPRISE` in the example, call `list_changes`
+with these arguments:
+
+```json
+{
+  "before": "examples/datasets/enterprise-kg/before.json",
+  "after": "examples/datasets/enterprise-kg/after.json",
+  "kind": "relations",
+  "node": "ENTERPRISE"
+}
+```
+
+Each filter is optional. A hunk must match **all** the filters supplied:
+
+- `kind`: `add`, `remove`, `merge`, `split`, `modify` or `relations`.
+- `phase`: `remove`, `restructure`, `modify` or `add`. A move can have kind `modify` and phase `restructure`.
+- `node`: an exact union node ID (the after ID, otherwise the before ID), not a label.
+  It can be in `nodes` or `context`, so an unchanged endpoint of a changed relation counts.
+
+Filtering selects whole hunks before paging. `total`, `offset` and `next_offset` count matches;
+`order`, `requires` and `ops` still refer to the full diff. Keep the same filters between pages.
+A filtered `total` of 0 means no matches, not necessarily identical graphs.
 
 `list_changes` takes `offset` (default 0) and `limit` (default 50, at most 200) and returns
 `total`, `offset`, `next_offset` (the `offset` of the next page, `null` after the last one),
@@ -118,6 +142,5 @@ summarises this page.
 
 ## Not yet
 
-Filters on `list_changes` (by kind, phase or node) and any tool that writes a graph (such as
-applying a delta) are not part of it. [Issue #13](https://github.com/iiwish/kgdiff/issues/13)
-is where to discuss them.
+The server does not use client roots or write graphs (for example, by applying a delta).
+Discuss these features in [issue #13](https://github.com/iiwish/kgdiff/issues/13).

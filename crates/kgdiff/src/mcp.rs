@@ -34,6 +34,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use kgdiff_core::js::{Object, Value, json};
+use kgdiff_core::model::{Hunk, HunkKind, ReplayPhase, UnionId};
 use kgdiff_core::{DeltaOp, format_hunk};
 use kgdiff_report::markdown::MARKDOWN_HUNK_LIMIT;
 use kgdiff_report::{MarkdownOptions, Painter, render_markdown};
@@ -400,7 +401,7 @@ impl Tool {
         ];
         out.extend_from_slice(match self {
             Tool::DiffGraphs => &["hunk_limit"],
-            Tool::ListChanges => &["offset", "limit"],
+            Tool::ListChanges => &["offset", "limit", "kind", "phase", "node"],
             Tool::WriteReport => &["output", "title"],
         });
         out
@@ -436,8 +437,11 @@ fn input_schema(tool: Tool) -> Value {
         ),
         Tool::ListChanges => (
             format!(
-                r#","offset": {{"type": "integer", "minimum": 0, "default": 0, "description": "How many hunks to skip: 0 for the first page, then the next_offset of the page before."}},
-    "limit": {{"type": "integer", "minimum": 1, "maximum": {PAGE_MAX}, "default": {PAGE_DEFAULT}, "description": "How many hunks to return, at most {PAGE_MAX}. Default {PAGE_DEFAULT}."}}"#
+                r#","offset": {{"type": "integer", "minimum": 0, "default": 0, "description": "How many matching hunks to skip: 0 for the first page, then next_offset with the same filters."}},
+    "limit": {{"type": "integer", "minimum": 1, "maximum": {PAGE_MAX}, "default": {PAGE_DEFAULT}, "description": "How many hunks to return, at most {PAGE_MAX}. Default {PAGE_DEFAULT}."}},
+    "kind": {{"type": "string", "enum": ["add", "remove", "merge", "split", "modify", "relations"], "description": "Only hunks of this kind."}},
+    "phase": {{"type": "string", "enum": ["remove", "restructure", "modify", "add"], "description": "Only hunks in this replay phase."}},
+    "node": {{"type": "string", "minLength": 1, "description": "Exact union node ID (after ID, otherwise before ID) in the hunk's nodes or context, not a label."}}"#
             ),
             "[]",
         ),
@@ -465,10 +469,10 @@ fn output_schema(tool: Tool) -> Value {
         }
         Tool::ListChanges => {
             r#"{"type": "object", "properties": {
-    "total": {"type": "integer", "description": "How many hunks the diff has; 0 when the graphs are the same."},
-    "offset": {"type": "integer", "description": "The index of the page's first hunk in the hunks of kgdiff --json."},
+    "total": {"type": "integer", "description": "How many hunks match all the filters, before paging. Without filters, the number of hunks in the diff."},
+    "offset": {"type": "integer", "description": "The requested offset among matching hunks."},
     "next_offset": {"type": ["integer", "null"], "description": "The offset of the next page; null after the last one."},
-    "hunks": {"type": "array", "items": {"type": "object"}, "description": "The page's hunks, as in the hunks of kgdiff --json (id, kind, phase, anchor, nodes, edges, context, ops, requires, summary, order) and in their order, the review order (a hunk's order is its index), each with three more fields: title and subtitle (the line the summaries list) and changes (the delta ops that ops points to, as in the delta of kgdiff --json)."},
+    "hunks": {"type": "array", "items": {"type": "object"}, "description": "The page's hunks, as in the hunks of kgdiff --json (id, kind, phase, anchor, nodes, edges, context, ops, requires, summary, order) in review order. The order field is the index in the full diff. Each has three more fields: title and subtitle (the line the summaries list) and changes (the delta ops that ops points to, as in the delta of kgdiff --json)."},
     "messages": {"type": "array", "items": {"type": "string"}, "description": "Warnings about the inputs, as the command line prints them on stderr."}
 }, "required": ["total", "offset", "next_offset", "hunks", "messages"]}"#
         }
@@ -495,7 +499,8 @@ fn tool_definition(tool: Tool) -> Value {
             "List the changes between two graphs",
             "Compare two versions of a knowledge graph file, as diff_graphs does, and return its \
              hunks as data, a page at a time: the hunks of `kgdiff --json`, each with its title \
-             and the delta ops it is made of. Use it to read a diff that the Markdown of \
+             and the delta ops it is made of. All supplied filters (kind, phase, node) apply \
+             together before paging. Use it to read a diff that the Markdown of \
              diff_graphs cuts short: start at offset 0 and pass next_offset until it is null. \
              Every call computes the diff again, so the inputs must not change between pages. \
              Reads the two graphs and writes nothing.",
@@ -640,7 +645,7 @@ fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
     let outcome = match parse_command_line(&call.argv) {
         Ok(Command::Diff(options)) => match tool {
             Tool::DiffGraphs => diff_graphs(&options, call.hunk_limit, &mut capture),
-            Tool::ListChanges => list_changes(&options, call.page, &mut capture),
+            Tool::ListChanges => list_changes(&options, call.page, &call.filter, &mut capture),
             Tool::WriteReport => write_report(&options, &mut capture),
         },
         Ok(_) => unreachable!("a command line with two positionals is a diff"),
@@ -690,6 +695,25 @@ fn js_trim_end(text: &str) -> String {
     kgdiff_core::js::trim_end(text).to_owned()
 }
 
+/// A filter selects whole hunks, never a subset of the changes in one.
+#[derive(Default)]
+struct HunkFilter {
+    kind: Option<HunkKind>,
+    phase: Option<ReplayPhase>,
+    node: Option<UnionId>,
+}
+
+impl HunkFilter {
+    fn matches(&self, hunk: &Hunk) -> bool {
+        self.kind.is_none_or(|kind| hunk.kind == kind)
+            && self.phase.is_none_or(|phase| hunk.phase == phase)
+            && self
+                .node
+                .as_ref()
+                .is_none_or(|id| hunk.nodes.contains(id) || hunk.context.contains(id))
+    }
+}
+
 /// A tool call as a command line, and what the command line does not carry.
 #[derive(Default)]
 struct Call {
@@ -698,6 +722,7 @@ struct Call {
     hunk_limit: usize,
     /// `list_changes`: offset and limit.
     page: (usize, usize),
+    filter: HunkFilter,
     /// The sides passed as text: the name on the command line, and the text.
     texts: Vec<(&'static str, String)>,
     /// The sides passed as paths: the argument, and the path.
@@ -848,6 +873,23 @@ fn command_line(tool: Tool, arguments: &Object) -> Result<Call, String> {
                 }
             };
             call.page = (offset.unwrap_or(0), limit);
+            if let Some(kind) = string("kind")? {
+                call.filter.kind = Some(HunkKind::from_name(&kind).ok_or(
+                    "error: \"kind\" must be add, remove, merge, split, modify or relations.",
+                )?);
+            }
+            if let Some(phase) = string("phase")? {
+                call.filter.phase = Some(
+                    ReplayPhase::from_name(&phase)
+                        .ok_or("error: \"phase\" must be remove, restructure, modify or add.")?,
+                );
+            }
+            if let Some(node) = string("node")? {
+                if node.is_empty() {
+                    return Err("error: \"node\" is empty: pass a union node ID.".to_owned());
+                }
+                call.filter.node = Some(node.into());
+            }
         }
         Tool::WriteReport => {
             argv.push(format!("--html={}", path("output")?));
@@ -898,17 +940,21 @@ fn diff_graphs(
 fn list_changes(
     options: &crate::args::DiffCommandOptions,
     (offset, limit): (usize, usize),
+    filter: &HunkFilter,
     io: &mut Capture<'_>,
 ) -> CliResult<(Vec<String>, Object)> {
     let ctx = OutputContext::new(io, &options.common);
     let run = read_and_diff(options, &ctx, io)?;
     let diff = &run.result;
-    let total = diff.hunks.len();
-    let start = offset.min(total);
-    let end = start.saturating_add(limit).min(total);
+    let mut total = 0;
     let mut lines = Vec::new();
     let mut hunks = Vec::new();
-    for hunk in &diff.hunks[start..end] {
+    // Count every match, but only format and retain the requested page.
+    for hunk in diff.hunks.iter().filter(|h| filter.matches(h)) {
+        total += 1;
+        if total <= offset || hunks.len() == limit {
+            continue;
+        }
         let (title, subtitle) = format_hunk(hunk, diff, ctx.locale)?;
         lines.push(if subtitle.is_empty() {
             format!("- {title} ({})", hunk.id)
@@ -929,14 +975,25 @@ fn list_changes(
         item.insert("changes", Value::Array(changes));
         hunks.push(Value::Object(item));
     }
+    let start = offset.min(total);
+    let end = start + hunks.len();
     let next = (end < total).then_some(end);
-    let mut text = if total == 0 {
+    let mut text = if diff.hunks.is_empty() {
         "The graphs are the same: no hunks.".to_owned()
+    } else if total == 0 {
+        "No hunks match the filters.".to_owned()
+    } else if start == end && total < diff.hunks.len() {
+        format!("No hunks from offset {offset}: {total} matched the filters.")
     } else if start == end {
         format!("No hunks from offset {offset}: the diff has {total}.")
     } else {
+        let heading = if total < diff.hunks.len() {
+            "Matching hunks"
+        } else {
+            "Hunks"
+        };
         format!(
-            "Hunks {}–{end} of {total}, in review order:\n{}\n",
+            "{heading} {}–{end} of {total}, in review order:\n{}\n",
             start + 1,
             lines.join("\n")
         )

@@ -1,4 +1,4 @@
-//! `kgdiff mcp`: the protocol (both eras), the two tools on the example datasets against the
+//! `kgdiff mcp`: the protocol (both eras), the tools on the example datasets against the
 //! command line's own outputs, tool errors, and a whole session through the real binary.
 
 mod common;
@@ -921,6 +921,138 @@ fn list_changes_pages_through_the_hunks_of_json() {
         Some(0)
     );
     assert_eq!(s.get("next_offset"), Some(&Value::Null));
+}
+
+#[test]
+fn list_changes_filters_before_paging_and_keeps_the_original_hunks() {
+    let d = dataset("enterprise-kg");
+    let request = |id, extra: &str| {
+        call(
+            id,
+            "list_changes",
+            &format!(
+                r#"{{"before":{},"after":{}{extra}}}"#,
+                quoted(&d.before),
+                quoted(&d.after)
+            ),
+        )
+    };
+    let (answers, _) = legacy(
+        io(),
+        &[
+            request(1, ""),
+            request(2, r#","phase":"restructure","limit":2"#),
+            request(3, r#","phase":"restructure","limit":2,"offset":2"#),
+            request(4, r#","kind":"modify","phase":"restructure""#),
+            request(
+                5,
+                r#","kind":"relations","phase":"restructure","node":"ENTERPRISE""#,
+            ),
+            request(6, r#","node":"LEGAL_PERSON_REP""#),
+            request(7, r#","kind":"modify","phase":"restructure","offset":1"#),
+            request(8, r#","kind":"add","phase":"remove""#),
+            request(9, r#","node":"ENTER""#),
+        ],
+    );
+    for answer in &answers {
+        assert!(!is_error(answer), "{}", text(answer, 0));
+        assert_eq!(text(answer, 1), json::to_string(structured(answer)));
+    }
+    let items = |i: usize| {
+        structured(&answers[i])
+            .get("hunks")
+            .and_then(Value::as_array)
+            .unwrap()
+    };
+    let all = items(0);
+    let expected: Vec<_> = all
+        .iter()
+        .filter(|h| h.get("phase").and_then(Value::as_str) == Some("restructure"))
+        .cloned()
+        .collect();
+    assert_eq!(expected.len(), 4);
+    assert_eq!(items(1), &expected[..2]);
+    assert_eq!(items(2), &expected[2..]);
+    assert!(text(&answers[1], 0).starts_with("Matching hunks 1–2 of 4"));
+    for answer in &answers[1..=2] {
+        assert_eq!(structured(answer).get("total"), Some(&Value::from(4)));
+    }
+    assert_eq!(
+        structured(&answers[1]).get("next_offset"),
+        Some(&Value::from(2))
+    );
+    assert_eq!(
+        structured(&answers[2]).get("next_offset"),
+        Some(&Value::Null)
+    );
+    // A kind and a phase are different: a modified node may have moved.
+    // A node may be context for a relation, or a non-anchor member of a merge.
+    for (i, id) in [
+        (3, "modify:EQUITY_PLEDGE"),
+        (4, "relations:TOP10_HOLDERS"),
+        (5, "merge:LEGAL_REP"),
+    ] {
+        let hunk = all
+            .iter()
+            .find(|h| h.get("id").and_then(Value::as_str) == Some(id))
+            .unwrap();
+        assert_eq!(items(i), std::slice::from_ref(hunk));
+    }
+    assert!(items(6).is_empty());
+    assert_eq!(structured(&answers[6]).get("total"), Some(&Value::from(1)));
+    assert_eq!(
+        structured(&answers[6]).get("next_offset"),
+        Some(&Value::Null)
+    );
+    for answer in &answers[7..] {
+        assert_eq!(structured(answer).get("total"), Some(&Value::from(0)));
+        assert_eq!(structured(answer).get("next_offset"), Some(&Value::Null));
+        assert!(text(answer, 0).contains("No hunks match"));
+    }
+}
+
+#[test]
+fn list_changes_matches_exact_node_ids_in_inline_graphs_without_a_handshake() {
+    let before = quoted(r#"{"nodes":[{"id":"urn:\u7532:1","label":"old"}]}"#);
+    let after = quoted(r#"{"nodes":[{"id":"urn:\u7532:1","label":"new"}]}"#);
+    let request = |id, node: &str| {
+        format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{{MODERN_META},"name":"list_changes","arguments":{{"before_text":{before},"after_text":{after},"format":"json","node":{node}}}}}}}"#
+        )
+    };
+    let (answers, _) = session(
+        io(),
+        &[request(1, r#""urn:\u7532:1""#), request(2, r#""new""#)],
+    );
+    assert_eq!(structured(&answers[0]).get("total"), Some(&Value::from(1)));
+    assert_eq!(structured(&answers[1]).get("total"), Some(&Value::from(0)));
+}
+
+#[test]
+fn list_changes_rejects_invalid_filters_and_other_tools_do_not_accept_them() {
+    for (tool, filter, expected) in [
+        ("list_changes", r#""kind":"rename""#, "\"kind\" must be"),
+        ("list_changes", r#""phase":"merge""#, "\"phase\" must be"),
+        ("list_changes", r#""node":"""#, "\"node\" is empty"),
+        ("list_changes", r#""node":17"#, "\"node\" is a string"),
+        (
+            "list_changes",
+            r#""phase":["add"]"#,
+            "\"phase\" is a string",
+        ),
+        ("diff_graphs", r#""kind":"merge""#, "Unknown argument"),
+        ("write_report", r#""node":"a""#, "Unknown argument"),
+    ] {
+        let args = format!(r#"{{"before":"a.json","after":"b.json",{filter}}}"#);
+        let (answers, io) = legacy(io(), &[call(1, tool, &args)]);
+        assert!(is_error(&answers[0]), "{args}");
+        assert!(
+            text(&answers[0], 0).contains(expected),
+            "{}",
+            text(&answers[0], 0)
+        );
+        assert!(io.written.is_empty());
+    }
 }
 
 #[test]
