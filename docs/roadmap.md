@@ -58,8 +58,6 @@ Last reviewed 2026-12-10, after 0.12.7.
   the rest stay comments: KGCL has no command for xrefs, `consider` or `namespace`, and simpleobo
   raises `NotImplementedError` at `change annotation` (a `comment` change), which stops `runoak
   apply`. There is no `toKgcl` in JavaScript.
-- **Two outputs to `/dev/null` in one run** (`--json /dev/null --delta /dev/null`) are refused as
-  two outputs to one file; one output there works.
 - **`kgdiff mcp`, after its first release** (#13, experimental): the client of the MCP
   TypeScript SDK (1.29.0, MCP 2025-11-25) called `diff_graphs` and `write_report` after an `initialize` handshake, also
   with the server started from the published package (`npx -y @kgdiff/cli@0.12.5 mcp`). No

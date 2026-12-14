@@ -101,6 +101,62 @@ fn stops_quietly_when_stdout_closes_early() {
 const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
 #[test]
+fn several_outputs_can_share_the_null_device() {
+    let d = dataset("schema-vocab");
+    let mut argv = vec![d.before.as_str(), d.after.as_str()];
+    argv.extend(d.flags.iter().map(String::as_str));
+    let alias = if cfg!(windows) { "nul" } else { "/dev/./null" };
+    argv.extend([
+        "--json",
+        NULL_DEVICE,
+        "--delta",
+        alias,
+        "--markdown",
+        NULL_DEVICE,
+        "-q",
+    ]);
+    let (code, stdout, stderr) = kgdiff(&argv, None);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "");
+}
+
+#[cfg(unix)]
+#[test]
+fn other_character_devices_are_not_shared_outputs() {
+    let d = dataset("schema-vocab");
+    let (code, _, stderr) = kgdiff(
+        &[
+            &d.before,
+            &d.after,
+            "--json",
+            "/dev/zero",
+            "--delta",
+            "/dev/zero",
+        ],
+        None,
+    );
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("both write to"), "{stderr}");
+}
+
+#[test]
+fn the_null_device_as_input_is_still_protected() {
+    let d = dataset("enterprise-kg");
+    let (code, _, stderr) = kgdiff(
+        &[
+            NULL_DEVICE,
+            &d.after,
+            "--allow-empty",
+            "--json",
+            NULL_DEVICE,
+        ],
+        None,
+    );
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("never overwrites its inputs"), "{stderr}");
+}
+
+#[test]
 fn apply_verify_target_writes_to_the_null_device() {
     // `apply --verify-target -o /dev/null`: check a delta in automation and keep nothing. A
     // device cannot be replaced by renaming a temporary file over it, so it is written in place.
