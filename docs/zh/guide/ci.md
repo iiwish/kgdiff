@@ -2,6 +2,8 @@
 
 把每一次图谱变化的说明放到审阅者本来就会看的地方：PR 上有一份摘要，点一下就能打开交互式报告；需要的话，还可以让检查失败。
 
+使用 Ontology Development Kit 的仓库，参见[审阅 ODK 本体变更](odk.md)。
+
 ## GitHub Actions
 
 kgdiff 的 action 把 PR 里的图谱文件和它们在基准分支上的版本做比较：

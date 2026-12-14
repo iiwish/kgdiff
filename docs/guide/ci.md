@@ -3,6 +3,8 @@
 Put a readable account of every graph change where reviewers already look: a summary on the pull
 request, the interactive report one click away and, if you want, a failing check.
 
+For an Ontology Development Kit repository, see [Review an ODK ontology](odk.md).
+
 ## GitHub Actions
 
 The kgdiff action compares graph files in a pull request with their versions on the base

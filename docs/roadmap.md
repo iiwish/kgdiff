@@ -71,8 +71,6 @@ Last reviewed 2026-12-10, after 0.12.7.
   ([Releasing](releasing.md#native-binaries-and-crates)); it needs the `native` environment,
   its token and `NATIVE_RELEASE_ENABLED`.
 
-- Additions with an issue: the ODK (#17) guide.
-
 ## 0.13, the next breaking release
 
 Not before the end of December 2026: a breaking release comes no more often than about every

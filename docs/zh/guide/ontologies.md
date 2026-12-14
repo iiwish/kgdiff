@@ -1,5 +1,7 @@
 # 本体：OBO 与 OWL
 
+在 PR 中比较编辑文件的工作流见[审阅 ODK 本体变更](odk.md)。
+
 ## 格式
 
 kgdiff 读取 OBO 1.4，以及以 RDF 序列化的 OWL 本体：RDF/XML（Protégé 和 ROBOT 默认写出的 `.owl` 文件）、Turtle、N-Triples 和 JSON-LD。OWL/XML、函数式语法和 Manchester 语法能被识别出来，但会被拒绝并给出提示。请先把它们转换成 RDF/XML 或 Turtle，例如用 [ROBOT](https://robot.obolibrary.org)：
