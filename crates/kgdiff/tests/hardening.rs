@@ -86,6 +86,19 @@ fn refuses_two_outputs_that_are_one_file() {
 }
 
 #[test]
+fn an_ordinary_file_named_like_the_null_device_is_still_protected() {
+    for path in ["NUL", "/dev/null"] {
+        let r = run_with(
+            &["a.json", "b.json", "--json", path, "--delta", path],
+            ab().file(path, "keep"),
+        );
+        assert_eq!(r.code, 2, "{path}");
+        assert!(r.stderr.contains("both write to"));
+        assert!(r.io.written.is_empty());
+    }
+}
+
+#[test]
 fn applies_to_kgdiff_apply_too() {
     let made = run_with(&["a.json", "b.json", "--delta", "d.json", "-q"], ab());
     for target in ["a.json", "d.json", "./a.json"] {

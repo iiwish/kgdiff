@@ -1,7 +1,7 @@
 //! What the commands share for their outputs: painters for stdout and stderr,
 //! the locale, `--quiet`, and writing output files with a short notice on stderr; and the
 //! overwrite checks: outputs never overwrite inputs, and two outputs never share
-//! a file, under any spelling.
+//! a file, under any spelling, except for the null device.
 
 use kgdiff_core::Locale;
 use kgdiff_core::js;
@@ -130,8 +130,8 @@ fn file_identity(io: &mut dyn CliIo, path: &str) -> CliResult<String> {
     Ok(format!("path:{}", kgdiff_core::text::to_lowercase(&joined)))
 }
 
-/// Refuses an output that is one of the inputs, and two outputs that are one file:
-/// `usage` errors.
+/// Refuses an output that is one of the inputs, and two outputs that share a file
+/// other than the null device: `usage` errors.
 pub fn check_no_overwrite(
     io: &mut dyn CliIo,
     inputs: &[PathRole<'_>],
@@ -170,6 +170,12 @@ pub fn check_no_overwrite(
             .into());
         }
         if let Some((_, other)) = output_ids.iter().find(|(o, _)| *o == id) {
+            // Windows devices and pipes can share a synthetic identity. Check both paths.
+            if io.is_null_device(&resolve_path(io, path))
+                && used(other).is_some_and(|p| io.is_null_device(&resolve_path(io, p)))
+            {
+                continue;
+            }
             return Err(CliError::new(
                 CliErrorCode::Usage,
                 format!(

@@ -311,6 +311,25 @@ impl CliIo for SystemIo {
         }
     }
 
+    #[cfg(unix)]
+    fn is_null_device(&self, path: &str) -> bool {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        fs::metadata(path).is_ok_and(|file| {
+            file.file_type().is_char_device()
+                && fs::metadata("/dev/null").is_ok_and(|null| {
+                    null.file_type().is_char_device() && file.rdev() == null.rdev()
+                })
+        })
+    }
+
+    #[cfg(windows)]
+    fn is_null_device(&self, path: &str) -> bool {
+        paths::basename(path).eq_ignore_ascii_case("NUL")
+            && winapi_util::Handle::from_path_any(path)
+                .and_then(|handle| winapi_util::file::typ(&handle))
+                .is_ok_and(|kind| kind.is_char())
+    }
+
     fn realpath(&mut self, path: &str) -> io::Result<String> {
         match fs::canonicalize(path) {
             Err(_) if is_windows_device(path) => Ok(path.to_owned()),

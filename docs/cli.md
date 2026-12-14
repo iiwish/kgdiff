@@ -70,8 +70,9 @@ Output files are written atomically (a temporary file in the same directory, the
 existing permissions are kept). An output that exists and is not a regular file, such as
 `/dev/null` (`NUL` on Windows) or a named pipe, is written in place instead. Outputs never
 overwrite an input — compared by (device, inode), so case variants on case-insensitive file
-systems, symlinks and hard links are caught — and two outputs never share a file; `kgdiff apply`
-applies the same rule to `-o`. `--open` without `-o` writes into a fresh private temporary directory (`mkdtemp`).
+systems, symlinks and hard links are caught. Only the null device can take several outputs in one
+run (`--json /dev/null --delta /dev/null`, or `--json NUL --delta NUL` on Windows).
+`kgdiff apply` applies the same input protection to `-o`. `--open` without `-o` writes into a fresh private temporary directory (`mkdtemp`).
 
 ### Diff options
 

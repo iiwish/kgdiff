@@ -132,6 +132,11 @@ pub trait CliIo: Env {
     ///
     /// An I/O error other than the file not existing.
     fn stat(&mut self, path: &str) -> io::Result<Option<FileStat>>;
+    /// True only for a null device that discards writes. Hosts without one refuse all
+    /// duplicate output paths, even if an ordinary file is named `NUL` or `/dev/null`.
+    fn is_null_device(&self, _path: &str) -> bool {
+        false
+    }
     /// The canonical absolute path (links resolved); an error when `path` does not exist.
     ///
     /// # Errors
