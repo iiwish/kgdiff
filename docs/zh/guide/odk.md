@@ -18,7 +18,7 @@ name: Ontology review
 on:
   pull_request:
     paths:
-      - 'src/ontology/*-edit.obo'
+      - "src/ontology/*-edit.obo"
 
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: iiwish/kgdiff@v0
         with:
-          files: 'src/ontology/*-edit.obo'
+          files: "src/ontology/*-edit.obo"
           args: >-
             --match id
             --hierarchy is_a --hierarchy part_of
@@ -76,4 +76,10 @@ kgdiff old.owl new.owl --match id -o review.html
 
 ## 与 ROBOT 配合使用
 
-用 [ROBOT diff](https://robot.obolibrary.org/diff.html) 核对增删的具体公理，尤其是复杂类表达式的变化。用 kgdiff 看这些变化对术语的影响，例如删除和新增的两条父级关系可以合并显示为一次移动。对上面同一对文件运行 `robot diff --left old.owl --right new.owl --output axioms.txt`，即可对照审阅。图谱没有差异不代表逻辑等价。保留 ODK 的推理和质量检查；映射范围与限制见[本体：OBO 与 OWL](ontologies.md)。
+用 [ROBOT diff](https://robot.obolibrary.org/diff.html) 核对增删的具体公理，尤其是复杂类表达式的变化。对上面同一对文件运行：
+
+```sh
+robot diff --left old.owl --right new.owl --output axioms.txt
+```
+
+例如，把 Pie 的父类从 Menu item 改为 Dessert，ROBOT 会列出删除和新增的两条 `SubClassOf` 公理。kgdiff 将它们归为一次移动，并显示原父类和新父类。图谱没有差异不代表逻辑等价。保留 ODK 的推理和质量检查；映射范围与限制见[本体：OBO 与 OWL](ontologies.md)。

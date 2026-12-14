@@ -28,7 +28,7 @@ name: Ontology review
 on:
   pull_request:
     paths:
-      - 'src/ontology/*-edit.obo'
+      - "src/ontology/*-edit.obo"
 
 permissions:
   contents: read
@@ -48,7 +48,7 @@ jobs:
           persist-credentials: false
       - uses: iiwish/kgdiff@v0
         with:
-          files: 'src/ontology/*-edit.obo'
+          files: "src/ontology/*-edit.obo"
           args: >-
             --match id
             --hierarchy is_a --hierarchy part_of
@@ -110,8 +110,14 @@ replacement and the relationships carried over are what the curator intended.
 ## Keep ROBOT alongside kgdiff
 
 Use [ROBOT diff](https://robot.obolibrary.org/diff.html) for the exact axioms added or removed,
-especially changes to complex class expressions. Use kgdiff for the effect on terms: a pair
-of removed and added parent links can read as a single move. For example, run
-`robot diff --left old.owl --right new.owl --output axioms.txt` on the same pair as above.
-A clean graph diff does not prove logical equivalence. Keep the ODK reasoning and quality
-checks; see [Ontologies: OBO and OWL](ontologies.md) for the mapping and its limits.
+especially changes to complex class expressions. Run it on the same files as kgdiff:
+
+```sh
+robot diff --left old.owl --right new.owl --output axioms.txt
+```
+
+For example, if the parent of Pie changes from Menu item to Dessert, ROBOT lists one
+removed `SubClassOf` axiom and one added axiom. kgdiff groups both into one move and
+names the old and new parents. A clean graph diff does not prove logical equivalence.
+Keep the ODK reasoning and quality checks; see [Ontologies: OBO and OWL](ontologies.md)
+for the mapping and its limits.
