@@ -66,7 +66,7 @@ Last reviewed 2026-12-10, after 0.12.7.
   `claude mcp add` and Cursor snippets were not run. Graphs passed as text (`before_text`,
   `after_text`) and `list_changes` (pages of `--json`'s hunks) are in 0.12.7; the SDK's client
   called them on a build before the release, not from the published package. Not done: the client's roots (paths resolve against the working
-  directory), filters on `list_changes`, and any tool that writes a graph.
+  directory) and any tool that writes a graph.
 - **Native binaries on GitHub releases and a Homebrew formula.** The workflow is ready
   ([Releasing](releasing.md#native-binaries-and-crates)); it needs the `native` environment,
   its token and `NATIVE_RELEASE_ENABLED`.

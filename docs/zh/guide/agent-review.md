@@ -2,7 +2,7 @@
 
 修改知识图谱的 AI Agent 可以先用 kgdiff 检查自己的改动，再拿给你看。`kgdiff mcp` 是一个走标准输入输出的 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器：Claude Code、Cursor 等 MCP 客户端启动它，Agent 调用其中三个工具，比较一个图谱文件的两个版本。
 
-`kgdiff mcp` 是**实验性**的：工具、参数和返回结果都可能在次版本里变化（见[版本策略](../versioning.md#实验性-api)）。需要 kgdiff 0.12.5 或更新的版本；`list_changes` 和以文本传入图谱需要 0.12.7。
+`kgdiff mcp` 是**实验性**的：工具、参数和返回结果都可能在次版本里变化（见[版本策略](../versioning.md#实验性-api)）。需要 kgdiff 0.12.5 或更新的版本；`list_changes` 和以文本传入图谱需要 0.12.7。连接旧版服务器时，可通过 `tools/list` 确认 `list_changes` 支持哪些筛选参数。
 
 ## 配置
 
@@ -44,7 +44,26 @@ claude mcp add --scope project kgdiff -- npx -y @kgdiff/cli mcp
 
 `diff_graphs` 最多列出 `hunk_limit` 组变更（默认 100，与 `--markdown` 相同；0 表示全部列出），免得一次大改动占满 Agent 的上下文。超出时，Markdown 末尾会说明还有多少组没列出，`hunks.omitted` 里是这个数。要全部读到，调用 `list_changes`。
 
-### `list_changes` 的分页
+### `list_changes` 的筛选和分页
+
+例如，只看示例中涉及 `ENTERPRISE` 的关系变更，可以用以下参数调用 `list_changes`：
+
+```json
+{
+  "before": "examples/datasets/enterprise-kg/before.json",
+  "after": "examples/datasets/enterprise-kg/after.json",
+  "kind": "relations",
+  "node": "ENTERPRISE"
+}
+```
+
+三个筛选条件都可选。变更组必须**同时满足**传入的所有条件：
+
+- `kind`：变更类型，可选 `add`、`remove`、`merge`、`split`、`modify` 或 `relations`。
+- `phase`：回放阶段，可选 `remove`、`restructure`、`modify` 或 `add`。例如，移动节点的类型可以是 `modify`，阶段是 `restructure`。
+- `node`：精确匹配合并图中的节点 ID（优先用变更后的 ID，否则用变更前的 ID），不匹配标签。节点可以出现在 `nodes` 或 `context` 中，因此关系变更也能通过未改动的端点查到。
+
+服务器先筛选完整的变更组，再分页。`total`、`offset` 和 `next_offset` 按匹配结果计数，`order`、`requires` 和 `ops` 仍指向完整的 diff。翻页时保持筛选条件不变。筛选后 `total` 为 0 表示没有匹配项，不一定表示两份图谱相同。
 
 `list_changes` 接受 `offset`（默认 0）和 `limit`（默认 50，最多 200），返回 `total`、`offset`、`next_offset`（下一页的 `offset`，最后一页之后为 `null`）、`hunks` 和 `messages`。服务器在两次调用之间不保存任何东西，每一页都重新计算 diff：输入相同，分页就相同；翻页期间文件不能改动。`offset` 超出末尾时返回空列表。
 
@@ -70,4 +89,4 @@ Agent 最好保留修改前的版本，例如这样交代：
 
 ## 还没有的
 
-`list_changes` 的筛选（按类型、阶段或节点），以及任何会写图谱的工具（比如应用增量），都还没有做。可以到 [issue #13](https://github.com/iiwish/kgdiff/issues/13) 讨论。
+服务器不使用客户端提供的根目录，也不写入图谱（例如应用增量）。可以到 [issue #13](https://github.com/iiwish/kgdiff/issues/13) 讨论。

@@ -183,8 +183,9 @@ write it as a path (`./completion`).
 stdout, for an AI agent to review the graph edits it makes. An MCP client starts it; it takes no
 arguments and exits when its stdin closes. Its three tools run the pipeline of this page:
 `diff_graphs` returns the Markdown of `--markdown` and the `stats` of `--json`, with at most
-`hunk_limit` hunks listed (default 100); `list_changes` returns the `hunks` of `--json`, a page
-of `limit` at a time from `offset`, each with its title and the delta ops it points to; and
+`hunk_limit` hunks listed (default 100); `list_changes` filters the `hunks` of `--json` by any
+combination of `kind`, `phase` and `node`, then returns up to `limit` matches from `offset`,
+each with its title and the delta ops it points to; and
 `write_report` writes the report of `-o` and returns its path. All take `before` and `after` as
 file paths, or the graphs as text in `before_text` and `after_text` (with a format), and the
 options `format`, `before_format`, `after_format`, `match`, `threshold`, `hierarchy` and

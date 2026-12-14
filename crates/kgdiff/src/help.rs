@@ -390,7 +390,7 @@ const MCP: &[Section] = &[
             ),
             e(
                 "list_changes",
-                "The hunks of --json, a page at a time, with their titles and delta ops",
+                "Page through the hunks of --json, optionally filtered by kind, phase and node",
             ),
             e(
                 "write_report",
