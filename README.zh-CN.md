@@ -87,9 +87,10 @@ npx @kgdiff/cli a.ttl b.ttl -o report.html        # 单文件交互式报告，�
 npx @kgdiff/cli a.ttl b.ttl --exit-code -q        # 有差异时退出码为 1
 ```
 
-kgdiff 是原生程序，支持 macOS、Linux（glibc 和 musl）和 Windows。`npx` 需要 Node.js ≥ 22，会装上适合本机的二进制。没有 Node.js 时，可以从 PyPI 安装同一个二进制 `pykgdiff`（只带命令行），或者用 `cargo install kgdiff` 编译：
+kgdiff 是原生程序，支持 macOS、Linux（glibc 和 musl）和 Windows。`npx` 需要 Node.js ≥ 22，会装上适合本机的二进制。也可以[下载发行包](https://github.com/iiwish/kgdiff/releases/latest)，通过 Homebrew 或 PyPI（`pykgdiff`，只带命令行）安装，或者用 `cargo install kgdiff` 编译：
 
 ```sh
+brew install iiwish/tap/kgdiff                    # macOS 或 Linux
 pipx install pykgdiff                             # 或者 uv tool install pykgdiff、pip install pykgdiff
 uvx --from pykgdiff kgdiff a.ttl b.ttl            # 不安装，直接运行
 ```
@@ -118,6 +119,7 @@ jobs:
 ```
 
 这个 action 把每个文件和它在基准分支上的版本做比较，把摘要写进作业摘要和一条 PR 评论（之后的推送会在原处更新这条评论），并把交互式报告作为工件上传。来自 fork 的 PR 能看到作业摘要和报告。选项、多个图谱、让检查失败等用法见[在 CI 中审阅变更](docs/zh/guide/ci.md)。
+ODK 项目请参阅[审阅 ODK 本体变更](docs/zh/guide/odk.md)。
 
 ### 在网页里
 
@@ -292,9 +294,9 @@ kgdiff 不对 OWL 公理做推理：需要公理级审阅时，可以和 `robot 
 
 **接下来做什么。** kgdiff 会在 0.x 上停留相当长一段时间，就在 0.x 里持续改进；下面的事都不用等 1.0。补丁版本每周二发；周四只在攒了影响使用的修复、或有宿主在等的新增时才发；安全修复随时发。带破坏性变更的次版本间隔不短于约六到八周，每次附迁移指南。按版本的计划如下，先后可能随第一个宿主的需要调整：
 
-- **0.12.x**，修复和新增：shell 补全、读取 GraphML 和 GEXF（0.12.2）· 嵌入宿主对场景和 G6 适配器提出的几项新增，以及对差异和应用做审查后的修复（0.12.3 起）· `kgdiff mcp`，让 Agent 审阅自己对图谱的修改的 MCP 服务（实验性，[#13](https://github.com/iiwish/kgdiff/issues/13)）· GitHub release 上的原生二进制和 Homebrew 配方。
+- **0.12.x**：[0.12.8](https://github.com/iiwish/kgdiff/releases/tag/v0.12.8) 支持筛选 MCP 变更列表，也允许多个输出共用空设备。后续工作包括[讨论 MCP 客户端根目录的支持范围](https://github.com/iiwish/kgdiff/issues/13)、扩展 KGCL 导出测试，以及用 yEd 和 Gephi 生成 GraphML、GEXF 测试样本。
 - **0.13**，可以破坏：图里关于方向、超大数字 id 和边的身份该存什么 · `kgdiff` crate 的嵌入接口（`CliIo`）改成 Rust 的写法，`DiffResult` 改为只读访问。
-- **再往后，不定先后：** 体积和速度 · Python API 与 Jupyter（[#14](https://github.com/iiwish/kgdiff/issues/14)）· 导出 KGCL 和 RDF Patch · Cytoscape.js 与 Sigma.js 适配器 · 三方合并与冲突可视化 · 面向超大图的 Web Worker 流水线和 WebGL 渲染器 · 单图的朴素视图和布局里的分组（[RFC 0003](docs/rfcs/0003-embedding-hosts.md) 第 4c、4d 部分），等有宿主需要时再做。
+- **再往后，不定先后：** 体积和速度 · Python API 与 Jupyter（[#14](https://github.com/iiwish/kgdiff/issues/14)）· 导出 RDF Patch · Cytoscape.js 与 Sigma.js 适配器 · 三方合并与冲突可视化 · 面向超大图的 Web Worker 流水线和 WebGL 渲染器 · 单图的朴素视图和布局里的分组（[RFC 0003](docs/rfcs/0003-embedding-hosts.md) 第 4c、4d 部分），等有宿主需要时再做。
 
 详细的清单，包括每一项为什么要等到哪个版本，在 [docs/roadmap.md](docs/roadmap.md)（英文）。进展和可以认领的事项见[路线图 issue](https://github.com/iiwish/kgdiff/issues/21)。
 

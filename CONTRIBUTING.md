@@ -60,13 +60,18 @@ cargo xtask conformance --check                 # compare it with the files inst
 cargo build --release -p kgdiff && pnpm conformance:replay
 ```
 
+To test a published CLI with a real MCP client, follow the commands in
+[`scripts/mcp-smoke.mjs`](scripts/mcp-smoke.mjs). The script runs all three tools over
+stdio, once with MCP 2026-07-28 pinned and once with the 2025-11-25 handshake. It uses
+temporary copies of the example files and an SDK installed outside the workspace.
+
 ### Fuzzing
 
 `fuzz/` holds [cargo-fuzz](https://rust-fuzz.github.io/book/cargo-fuzz.html) targets for what
 kgdiff reads from untrusted files: `parse_graph` (every format, and auto-detection), `detect_format`,
 `json_parse`, `diff_from_json`, `unpack_diff_json`, `delta` (read, invert, apply) and `diff`; and
 `mcp_session`, the lines a client writes to `kgdiff mcp` (whole sessions against an in-memory
-`MemoryIo`, both tools included). It is outside the workspace, so `cargo build` and `cargo test`
+`MemoryIo`, all three tools included). It is outside the workspace, so `cargo build` and `cargo test`
 never need it. It needs a nightly
 toolchain and `cargo install cargo-fuzz --locked`.
 
