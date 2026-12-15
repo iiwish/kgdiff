@@ -7,8 +7,8 @@ calls three tools that compare two versions of a graph file.
 
 `kgdiff mcp` is **experimental**: its tools, their arguments and their results may change in a
 minor release ([Versioning](../versioning.md#experimental-apis)). It needs kgdiff 0.12.5 or
-later; `list_changes` and graphs passed as text need 0.12.7. Check `tools/list` for the optional
-`list_changes` filters before using them with an older server.
+later; `list_changes` and graphs passed as text need 0.12.7. The `kind`, `phase` and `node`
+filters need 0.12.8. Check `tools/list` for the arguments a server supports.
 
 ## Set it up
 
@@ -21,7 +21,9 @@ Claude Code, for the current project:
 claude mcp add --scope project kgdiff -- npx -y @kgdiff/cli mcp
 ```
 
-This writes `.mcp.json` at the root of the project. Other clients take the same entry in their
+This writes `.mcp.json` at the root of the project. Check the connection with
+`claude mcp get kgdiff`. If it says `Pending approval`, start `claude` in the project and
+review the server command before approving it. Other clients take the same entry in their
 configuration file, for example `.cursor/mcp.json` in Cursor:
 
 ```json
@@ -35,9 +37,10 @@ configuration file, for example `.cursor/mcp.json` in Cursor:
 }
 ```
 
-With kgdiff installed (`npm install --global @kgdiff/cli`, `pipx install pykgdiff` or
-`cargo install kgdiff`), use `"command": "kgdiff", "args": ["mcp"]` instead. Without Node.js,
-`"command": "uvx", "args": ["--from", "pykgdiff", "kgdiff", "mcp"]` runs it from PyPI.
+With kgdiff installed (`brew install iiwish/tap/kgdiff`, `npm install --global @kgdiff/cli`,
+`pipx install pykgdiff` or `cargo install kgdiff`), use `"command": "kgdiff", "args": ["mcp"]`
+instead. Without Node.js, `"command": "uvx", "args": ["--from", "pykgdiff", "kgdiff", "mcp"]`
+runs it from PyPI.
 
 ## The tools
 

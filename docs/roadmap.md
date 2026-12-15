@@ -11,10 +11,28 @@ breaks the API, or that changes what kgdiff writes for an input it already reads
 next minor (0.13). Patch releases come on Tuesdays, and on Thursdays when a fix that users run into or an
 addition a host is waiting for is ready ([Releasing](releasing.md#day-to-day)).
 
-Last reviewed 2026-12-10, after 0.12.7.
+Last reviewed 2026-12-15, after 0.12.8.
 
 ## Released
 
+- **[0.12.8](https://github.com/iiwish/kgdiff/releases/tag/v0.12.8)** (2026-12-15):
+  `kgdiff mcp` filters `list_changes` by `kind`, `phase` and exact `node` ID before
+  pagination. Several outputs can share `/dev/null` or Windows `NUL`; other files and
+  inputs stay protected.
+- **ODK integration** ([#17](https://github.com/iiwish/kgdiff/issues/17)):
+  [Review an ODK ontology](guide/odk.md) ([简体中文](zh/guide/odk.md)) covers edit files,
+  release comparisons and a pull request workflow alongside ROBOT.
+- **Native distribution:** seven archives, installers and SHA-256 checksums on GitHub
+  Releases. `brew install iiwish/tap/kgdiff` installs the CLI on macOS and Linux.
+  [The tap](https://github.com/iiwish/homebrew-tap/actions/workflows/sync-kgdiff.yml)
+  checks every six hours and on request. Both platforms must pass installation tests
+  before the tap commits an update. Repeated checks of 0.12.8 produced no commits.
+- **[MCP clients](https://github.com/iiwish/kgdiff/issues/13)** (experimental): on macOS,
+  the TypeScript client 2.5.0 called all three tools on 0.12.8 from npm, PyPI and
+  Homebrew, both with MCP 2026-07-28 (no `initialize`) and with the 2025-11-25 handshake.
+  Inspector 2.19.0 and the Python client 2.3.0 also called all three tools without a
+  handshake. Claude Code 2.1.347 passed a local connection check only. The
+  [guide](guide/agent-review.md) covers setup, inline graphs, filters and paging.
 - **0.12.7** (2026-12-10): `kgdiff mcp` takes a graph as text and has a third tool,
   `list_changes`, for the hunks a page at a time; `NUL` is an output on Windows; `--kgcl` writes
   a change of an OBO term's subsets as commands
@@ -37,7 +55,7 @@ Last reviewed 2026-12-10, after 0.12.7.
 - **0.12.2** (2026-11-17): shell completions, GraphML and GEXF, the canvas's focus ring and the
   region instead of a nested main landmark.
 
-## 0.12.x, not started
+## 0.12.x follow-ups
 
 - **Two property tests were slow** in a pre-release run on 2026-11-18, past their 5 s limit on a
   busy machine. Not reproduced on 2026-11-24: `packages/core/test/properties.test.ts` runs in
@@ -58,15 +76,10 @@ Last reviewed 2026-12-10, after 0.12.7.
   the rest stay comments: KGCL has no command for xrefs, `consider` or `namespace`, and simpleobo
   raises `NotImplementedError` at `change annotation` (a `comment` change), which stops `runoak
   apply`. There is no `toKgcl` in JavaScript.
-- **`kgdiff mcp`, after its first release** (#13, experimental): the client of the MCP
-  TypeScript SDK (1.29.0, MCP 2025-11-25) called `diff_graphs` and `write_report` after an `initialize` handshake, also
-  with the server started from the published package (`npx -y @kgdiff/cli@0.12.5 mcp`). No
-  client has called it by MCP 2026-07-28, without a handshake: only the tests and the fuzz
-  target `mcp_session` have. The guide's
-  `claude mcp add` and Cursor snippets were not run. Graphs passed as text (`before_text`,
-  `after_text`) and `list_changes` (pages of `--json`'s hunks) are in 0.12.7; the SDK's client
-  called them on a build before the release, not from the published package. Not done: the client's roots (paths resolve against the working
-  directory) and any tool that writes a graph.
+- **[MCP paths](https://github.com/iiwish/kgdiff/issues/13):** decide whether a client
+  needs root selection in addition to absolute paths. Relative paths resolve against the
+  server's working directory, even when the client offers roots. Graph writes such as
+  `apply_delta` need a separate discussion.
 - **Native distribution.** Verify both the shell and PowerShell installers.
   [Releasing](releasing.md#native-binaries-and-crates) covers release assets and tap sync.
 

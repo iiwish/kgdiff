@@ -2,7 +2,7 @@
 
 修改知识图谱的 AI Agent 可以先用 kgdiff 检查自己的改动，再拿给你看。`kgdiff mcp` 是一个走标准输入输出的 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器：Claude Code、Cursor 等 MCP 客户端启动它，Agent 调用其中三个工具，比较一个图谱文件的两个版本。
 
-`kgdiff mcp` 是**实验性**的：工具、参数和返回结果都可能在次版本里变化（见[版本策略](../versioning.md#实验性-api)）。需要 kgdiff 0.12.5 或更新的版本；`list_changes` 和以文本传入图谱需要 0.12.7。连接旧版服务器时，可通过 `tools/list` 确认 `list_changes` 支持哪些筛选参数。
+`kgdiff mcp` 是**实验性**的：工具、参数和返回结果都可能在次版本里变化（见[版本策略](../versioning.md#实验性-api)）。需要 kgdiff 0.12.5 或更新的版本；`list_changes` 和以文本传入图谱需要 0.12.7，按 `kind`、`phase` 和 `node` 筛选需要 0.12.8。可通过 `tools/list` 确认服务器支持哪些参数。
 
 ## 配置
 
@@ -14,7 +14,7 @@ Claude Code，配置到当前项目：
 claude mcp add --scope project kgdiff -- npx -y @kgdiff/cli mcp
 ```
 
-这会在项目根目录写出 `.mcp.json`。其他客户端在各自的配置文件里写同样的条目，比如 Cursor 的 `.cursor/mcp.json`：
+这会在项目根目录写出 `.mcp.json`。用 `claude mcp get kgdiff` 检查连接。如果状态是 `Pending approval`，在项目目录启动 `claude`，核对服务器命令后再批准。其他客户端在各自的配置文件里写同样的条目，比如 Cursor 的 `.cursor/mcp.json`：
 
 ```json
 {
@@ -27,7 +27,7 @@ claude mcp add --scope project kgdiff -- npx -y @kgdiff/cli mcp
 }
 ```
 
-已经安装了 kgdiff（`npm install --global @kgdiff/cli`、`pipx install pykgdiff` 或 `cargo install kgdiff`）的话，改用 `"command": "kgdiff", "args": ["mcp"]`。没有 Node.js 时，`"command": "uvx", "args": ["--from", "pykgdiff", "kgdiff", "mcp"]` 从 PyPI 运行。
+已经安装了 kgdiff（`brew install iiwish/tap/kgdiff`、`npm install --global @kgdiff/cli`、`pipx install pykgdiff` 或 `cargo install kgdiff`）的话，改用 `"command": "kgdiff", "args": ["mcp"]`。没有 Node.js 时，`"command": "uvx", "args": ["--from", "pykgdiff", "kgdiff", "mcp"]` 从 PyPI 运行。
 
 ## 三个工具
 

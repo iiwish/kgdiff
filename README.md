@@ -107,10 +107,12 @@ npx @kgdiff/cli a.ttl b.ttl --exit-code -q        # exit 1 when the graphs diffe
 ```
 
 kgdiff is a native program for macOS, Linux (glibc and musl) and Windows. `npx` needs
-Node.js ≥ 22 and installs the binary for your machine. Without Node.js, the same binary comes
-from PyPI as `pykgdiff` (the command line only), or build it with `cargo install kgdiff`:
+Node.js ≥ 22 and installs the binary for your machine. Other options are the
+[release archives](https://github.com/iiwish/kgdiff/releases/latest), Homebrew, PyPI
+(`pykgdiff`, the command line only) or building from source with `cargo install kgdiff`:
 
 ```sh
+brew install iiwish/tap/kgdiff                    # macOS or Linux
 pipx install pykgdiff                             # or: uv tool install pykgdiff, pip install pykgdiff
 uvx --from pykgdiff kgdiff a.ttl b.ttl            # run it without installing
 ```
@@ -142,6 +144,7 @@ The action compares each file with its version on the base branch, writes the su
 job summary and into a pull request comment that later pushes update in place, and uploads the
 interactive report as an artifact. Pull requests from forks get the job summary and the report.
 Options, several graphs, failing the check: [Review changes in CI](docs/guide/ci.md).
+For ODK repositories: [Review an ODK ontology](docs/guide/odk.md).
 
 ### In a web page
 
@@ -362,14 +365,14 @@ an addition a host is waiting for is ready; a security fix comes at once. A brea
 release comes no more often than about every six to eight weeks, with a migration guide. The plan by release, which
 the needs of the first host may reorder:
 
-- **0.12.x**, fixes and additions: shell completions, GraphML and GEXF input (0.12.2) · what
-  embedding hosts asked of the scene and of the G6 adapter, and fixes from an audit of diff and
-  apply (0.12.3 and after) · `kgdiff mcp`, an MCP server for agents to review the graph edits
-  they make (experimental, [#13](https://github.com/iiwish/kgdiff/issues/13)) · native binaries on GitHub releases and a Homebrew formula.
+- **0.12.x**: [0.12.8](https://github.com/iiwish/kgdiff/releases/tag/v0.12.8) supports filtered
+  MCP change lists and multiple outputs to the null device. Follow-ups include
+  [MCP client roots](https://github.com/iiwish/kgdiff/issues/13), KGCL export
+  coverage and GraphML/GEXF fixtures from yEd and Gephi.
 - **0.13**, may break: what a graph holds about direction, large numeric ids and edge identity ·
   the embedding interface of the `kgdiff` crate (`CliIo`) in Rust's idiom and `DiffResult` behind
   accessors.
-- **Later, in no fixed order:** size and speed · a Python API and Jupyter ([#14](https://github.com/iiwish/kgdiff/issues/14)) · KGCL and RDF Patch export · Cytoscape.js
+- **Later, in no fixed order:** size and speed · a Python API and Jupyter ([#14](https://github.com/iiwish/kgdiff/issues/14)) · RDF Patch export · Cytoscape.js
   and Sigma.js adapters · three-way merge with conflict visualization · a Web Worker pipeline
   and a WebGL renderer for very large graphs · the plain view of one graph and groups in the
   layout ([RFC 0003](docs/rfcs/0003-embedding-hosts.md), parts 4c and 4d), when a host asks for
