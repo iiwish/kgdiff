@@ -17,10 +17,9 @@ name: Release
 # the same platforms; only then does "Version or publish" publish the platform packages,
 # @kgdiff/cli (which lists them as optional dependencies) and the other packages.
 # A pull request that changes this setup, or a run by hand (workflow_dispatch), builds and checks
-# all of it without publishing. The crates, the GitHub release's archives and the Homebrew
-# formula, and the wheels on PyPI are published after npm, once the repository variables
-# CRATES_RELEASE_ENABLED, NATIVE_RELEASE_ENABLED, HOMEBREW_RELEASE_ENABLED and
-# PYPI_RELEASE_ENABLED are set (docs/releasing.md, "Native binaries and crates" and "PyPI").
+# all of it without publishing. The crates, GitHub assets (including the Homebrew formula)
+# and PyPI wheels are published after npm, controlled by CRATES_RELEASE_ENABLED,
+# NATIVE_RELEASE_ENABLED and PYPI_RELEASE_ENABLED. The tap pulls from public releases.
 
 on:
   push:
@@ -743,7 +742,7 @@ jobs:
     needs: [release, native-build, native-global, crates-dry-run]
     if: >-
       !cancelled() && github.event_name == 'push' && needs.release.result == 'success' &&
-      (vars.NATIVE_RELEASE_ENABLED == 'true' || vars.HOMEBREW_RELEASE_ENABLED == 'true') &&
+      vars.NATIVE_RELEASE_ENABLED == 'true' &&
       needs.release.outputs.version != '' && !contains(needs.release.outputs.version, '-') &&
       needs.native-global.result == 'success' &&
       needs.crates-dry-run.result == 'success'
