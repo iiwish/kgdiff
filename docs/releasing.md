@@ -336,19 +336,19 @@ Publishing stays off until these are done:
    branch. Set the repository variable `NATIVE_RELEASE_ENABLED` to `true`. The job uses the
    workflow token only. It attests the archives and installers and attaches them to the stable
    release, including `source.tar.gz`, the individual SHA-256 files and the complete `sha256.sum`.
-4. **Homebrew.** Restrict a separate `homebrew` environment to the `main` branch. Store a
-   fine-grained token there as `HOMEBREW_TAP_TOKEN` (only `iiwish/homebrew-tap`, Contents: read
-   and write). Set the repository variable `HOMEBREW_RELEASE_ENABLED` to `true`. Only the final
-   tap step receives this secret. It updates `Formula/kgdiff.rb` on the tap's `main` only for
-   the latest stable release, after validating the four public downloads against the formula.
+4. **Homebrew.** The native assets include `kgdiff.rb`, checked against the four macOS and
+   GNU/Linux archives. [The tap](https://github.com/iiwish/homebrew-tap) checks the latest
+   stable release every six hours. To request a check, run **Sync kgdiff** on the tap's
+   `main` branch. The tap tests an update on macOS and Linux before committing it with its own
+   workflow token. No personal token or cross-repository write permission is needed.
 
-### Recover one native channel
+### Recover native assets
 
 Use [Native distribution](../.github/workflows/native-release.yml) on `main` while the original
 `native-*` artifacts are retained. The source must be the **Release push to main** for the exact
 commit of the published tag, not a pull request, check run or local rebuild. A failed downstream
 job is recoverable when "Version or publish" succeeded. The ordinary Release dispatch only builds
-and tests. Neither recovery channel calls the registry publishers, creates releases or moves tags.
+and tests. Recovery does not call the registry publishers, create releases or move tags.
 
 For example, run the read-only check for 0.12.8:
 
@@ -356,8 +356,8 @@ For example, run the read-only check for 0.12.8:
 gh workflow run native-release.yml --ref main -f version=0.12.8 -f run_id=49441309295 -f channel=check
 ```
 
-After checking the run and CI, use the same inputs with `channel=assets`, then
-`channel=homebrew` if needed. Each requires its own switch. The assets job adds missing files
+After checking the run and CI, use the same inputs with `channel=assets` and
+`NATIVE_RELEASE_ENABLED=true` to add missing files
 only. A different digest, incomplete upload or conflicting formula stops the job; investigate
 instead of deleting or replacing it. Matching assets and a byte-identical formula are no-ops.
 The original build produces build provenance. A backfill signs a separate

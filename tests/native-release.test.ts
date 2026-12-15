@@ -4,12 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  channels,
   checkFiles,
   checkSource,
   files,
   missing,
-  updateNeeded,
+  publishAssets,
 } from '../scripts/native-release.ts';
 
 const sha = 'a'.repeat(40);
@@ -41,17 +40,15 @@ describe('native distribution', () => {
     expect(() => checkSource({ ...run, conclusion: 'cancelled' }, sha, true, true)).toThrow();
   });
 
-  it('keeps the check read-only and requires a separate switch for each publisher', () => {
+  it('publishes only release assets and rejects cross-repository dispatches', () => {
     const manual = 'workflow_dispatch';
-    expect(channels(manual, 'check', true, true)).toEqual({ assets: false, brew: false });
-    expect(channels(manual, 'assets', true, true)).toEqual({ assets: true, brew: false });
-    expect(channels(manual, 'homebrew', true, true)).toEqual({ assets: false, brew: true });
-    expect(channels('push', '', true, false)).toEqual({ assets: true, brew: false });
-    expect(channels('push', '', true, true)).toEqual({ assets: true, brew: true });
-    expect(() => channels(manual, 'assets', false, true)).toThrow();
-    expect(() => channels(manual, 'homebrew', true, false)).toThrow();
-    expect(() => channels(manual, 'both', true, true)).toThrow();
-    expect(() => channels('pull_request', 'assets', true, true)).toThrow();
+    expect(publishAssets(manual, 'check', true)).toBe(false);
+    expect(publishAssets(manual, 'assets', true)).toBe(true);
+    expect(publishAssets('push', '', true)).toBe(true);
+    expect(publishAssets('push', '', false)).toBe(false);
+    expect(() => publishAssets(manual, 'assets', false)).toThrow();
+    expect(() => publishAssets(manual, 'homebrew', true)).toThrow();
+    expect(() => publishAssets('pull_request', 'assets', true)).toThrow();
   });
 
   it('checks every dist checksum and Homebrew download, including the source in sha256.sum', () => {
@@ -75,7 +72,10 @@ describe('native distribution', () => {
       write('sha256.sum', sums.join('\n'));
       write('kgdiff.rb', formula);
       const hashes = checkFiles(dir, '1.2.3');
-      expect(hashes.size).toEqual(19);
+      expect(hashes.size).toEqual(20);
+      expect(hashes.get('kgdiff.rb')).toBe(
+        `sha256:${createHash('sha256').update(formula).digest('hex')}`,
+      );
       expect(hashes.has('source.tar.gz')).toBe(true);
       expect(hashes.has('source.tar.gz.sha256')).toBe(true);
       expect(() => checkFiles(dir, '1.2.4')).toThrow();
@@ -105,14 +105,5 @@ describe('native distribution', () => {
     ).toThrow();
     hashes.set('source.tar.gz', 'changed');
     expect(() => missing(release, hashes)).toThrow(/Refusing/);
-  });
-
-  it('allows a tap upgrade or identical retry, but not a downgrade or different bytes at the same version', () => {
-    const current = '  version "0.12.9"';
-    expect(updateNeeded(current, current, '0.12.9')).toBe(false);
-    expect(updateNeeded(current, 'next', '0.12.10')).toBe(true);
-    expect(() => updateNeeded(current, 'different', '0.12.9')).toThrow();
-    expect(() => updateNeeded(current, 'older', '0.12.8')).toThrow();
-    expect(() => updateNeeded('unknown', 'next', '0.12.10')).toThrow();
   });
 });

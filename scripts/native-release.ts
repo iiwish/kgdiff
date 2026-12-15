@@ -20,6 +20,7 @@ export const files = [
   ...checksummed.flatMap((name) => [name, `${name}.sha256`]),
   ...installers,
   'sha256.sum',
+  'kgdiff.rb',
 ];
 
 interface Run {
@@ -133,59 +134,16 @@ export function missing(r: Release, hashes: Map<string, string>, names = files) 
   return missing;
 }
 
-export function channels(event: string, channel: string, enabled: boolean, brewEnabled: boolean) {
-  if (event === 'push') return { assets: enabled, brew: brewEnabled };
+export function publishAssets(event: string, channel: string, enabled: boolean) {
+  if (event === 'push') return enabled;
   assert.equal(event, 'workflow_dispatch');
-  assert(['check', 'assets', 'homebrew'].includes(channel), 'Unknown distribution channel');
-  if (channel === 'assets') assert(enabled, 'NATIVE_RELEASE_ENABLED is off');
-  if (channel === 'homebrew') assert(brewEnabled, 'HOMEBREW_RELEASE_ENABLED is off');
-  return { assets: channel === 'assets', brew: channel === 'homebrew' };
-}
-
-export function updateNeeded(current: string, next: string, version: string) {
-  if (current === next) return false;
-  const previous = current.match(/^\s*version "(\d+\.\d+\.\d+)"$/m)?.[1];
-  assert(
-    previous && previous.localeCompare(version, 'en', { numeric: true }) < 0,
-    'Refusing to replace a conflicting or newer formula',
-  );
+  if (channel === 'check') return false;
+  assert.equal(channel, 'assets', 'Unknown distribution channel');
+  assert(enabled, 'NATIVE_RELEASE_ENABLED is off');
   return true;
 }
 
-async function tap(version: string) {
-  assert(process.env.GH_TOKEN, 'Missing HOMEBREW_TAP_TOKEN in the homebrew environment');
-  const url = 'https://api.github.com/repos/iiwish/homebrew-tap/contents/Formula/kgdiff.rb';
-  const headers = {
-    Authorization: `Bearer ${process.env.GH_TOKEN}`,
-    Accept: 'application/vnd.github+json',
-  };
-  const formula = readFileSync('verified/kgdiff.rb', 'utf8');
-  const existing = await fetch(`${url}?ref=main`, { headers });
-  let sha: string | undefined;
-  if (existing.ok) {
-    const file = (await existing.json()) as { content: string; sha: string };
-    if (!updateNeeded(Buffer.from(file.content, 'base64').toString(), formula, version)) {
-      console.log('Formula is current');
-      return;
-    }
-    sha = file.sha;
-  } else assert.equal(existing.status, 404);
-  // Contents API uses the old blob SHA as a compare-and-swap. Never force a tap update.
-  const result = await fetch(url, {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({
-      message: `kgdiff ${version}`,
-      branch: 'main',
-      sha,
-      content: Buffer.from(formula).toString('base64'),
-    }),
-  });
-  assert(result.ok, `Tap update failed: HTTP ${result.status}`);
-  console.log(`Updated Formula/kgdiff.rb to ${version}`);
-}
-
-async function main() {
+function main() {
   const [command, dir] = process.argv.slice(2);
   if (command === 'check') {
     const { version } = JSON.parse(readFileSync('packages/cli/package.json', 'utf8'));
@@ -213,18 +171,8 @@ async function main() {
     output('source', sha);
     return;
   }
-  if (command === 'tap') return tap(version);
   const r = release(version);
   const hashes = checkFiles(command === 'plan' ? 'dist' : 'verified', version);
-  if (command === 'verify-brew') {
-    assert.equal(
-      get<Release>('releases/latest').tag_name,
-      r.tag_name,
-      'Only the latest release may update the tap',
-    );
-    assert.deepEqual(missing(r, hashes, brewArchives), [], 'Missing Homebrew downloads');
-    return;
-  }
   const pending = missing(r, hashes);
   console.log(
     `${files.length - pending.length}/${files.length} matching assets; missing: ${pending.join(', ')}`,
@@ -243,18 +191,15 @@ async function main() {
     return;
   }
   assert.equal(command, 'plan');
-  const { CHANNEL, ENABLE_ASSETS, ENABLE_BREW } = process.env;
-  const plan = channels(event, CHANNEL ?? '', ENABLE_ASSETS === 'true', ENABLE_BREW === 'true');
-  const assets = plan.assets && pending.length > 0;
-  if (plan.brew && !assets)
-    assert.deepEqual(missing(r, hashes, brewArchives), [], 'Publish GitHub downloads first');
-  if (assets || plan.brew) {
+  const { CHANNEL, ENABLE_ASSETS } = process.env;
+  const assets =
+    publishAssets(event, CHANNEL ?? '', ENABLE_ASSETS === 'true') && pending.length > 0;
+  if (assets) {
     mkdirSync('verified');
-    for (const name of [...files, 'kgdiff.rb', 'global-dist-manifest.json'])
+    for (const name of [...files, 'global-dist-manifest.json'])
       copyFileSync(join('dist', name), join('verified', name));
   }
   output('assets', assets);
-  output('brew', plan.brew);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

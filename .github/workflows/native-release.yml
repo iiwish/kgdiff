@@ -17,9 +17,9 @@ on:
         type: string
         required: true
       channel:
-        description: Check without publishing, or repair one channel
+        description: Check without publishing, or repair release assets
         type: choice
-        options: [check, assets, homebrew]
+        options: [check, assets]
         default: check
         required: true
 
@@ -42,7 +42,6 @@ jobs:
       contents: read
     outputs:
       assets: ${{ steps.plan.outputs.assets }}
-      brew: ${{ steps.plan.outputs.brew }}
       bundle: ${{ steps.bundle.outputs.artifact-id }}
       source: ${{ steps.source.outputs.source }}
     steps:
@@ -72,11 +71,10 @@ jobs:
           SOURCE_SHA: ${{ steps.source.outputs.source }}
           CHANNEL: ${{ inputs.channel }}
           ENABLE_ASSETS: ${{ vars.NATIVE_RELEASE_ENABLED }}
-          ENABLE_BREW: ${{ vars.HOMEBREW_RELEASE_ENABLED }}
         run: node scripts/native-release.ts plan
-      # Only carry allowlisted, checked files into the jobs with write credentials.
+      # Only carry allowlisted, checked files into the publishing job.
       - id: bundle
-        if: steps.plan.outputs.assets == 'true' || steps.plan.outputs.brew == 'true'
+        if: steps.plan.outputs.assets == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-distribution-${{ github.run_attempt }}
@@ -123,6 +121,7 @@ jobs:
             verified/*.zip
             verified/source.tar.gz
             verified/kgdiff-installer.*
+            verified/kgdiff.rb
           predicate-type: ${{ github.event_name == 'workflow_dispatch' && 'https://github.com/iiwish/kgdiff/attestations/native-backfill/v1' || '' }}
           predicate: ${{ github.event_name == 'workflow_dispatch' && steps.promotion.outputs.predicate || '' }}
       - name: Add missing assets and verify every digest
@@ -130,37 +129,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source }}
         run: node scripts/native-release.ts upload
-
-  homebrew:
-    needs: [prepare, assets]
-    if: >-
-      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.brew == 'true' &&
-      (needs.assets.result == 'success' || needs.assets.result == 'skipped')
-    environment: homebrew
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.prepare.outputs.bundle }}
-          merge-multiple: true
-          path: verified
-      - name: Require the latest stable release and its verified Homebrew downloads
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ needs.prepare.outputs.source }}
-        run: node scripts/native-release.ts verify-brew
-      - name: Update only Formula/kgdiff.rb
-        env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: node scripts/native-release.ts tap
