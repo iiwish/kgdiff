@@ -332,15 +332,37 @@ Publishing stays off until these are done:
    `crates-io` with deployment branches limited to `main`. Then set the repository variable
    `CRATES_RELEASE_ENABLED` to `true`: the `crates-publish` job publishes with a short-lived
    token from the job's OIDC token, and no crates.io token is stored.
-3. **Homebrew tap and binaries.** Create a fine-grained personal access token with read and write
-   access to the contents of `iiwish/homebrew-tap` only. Under Settings → Environments, create
-   `native` with deployment branches limited to `main` and store the token there as the secret
-   `HOMEBREW_TAP_TOKEN`. Then set the repository variable `NATIVE_RELEASE_ENABLED` to `true`: the
-   `native-publish` job attests the archives, uploads them with the installers and checksums to
-   the `v<version>` GitHub release, and commits `Formula/kgdiff.rb` to the tap.
+3. **GitHub release assets.** Under Settings → Environments, restrict `native` to the `main`
+   branch. Set the repository variable `NATIVE_RELEASE_ENABLED` to `true`. The job uses the
+   workflow token only. It attests the archives and installers and attaches them to the stable
+   release, including `source.tar.gz`, the individual SHA-256 files and the complete `sha256.sum`.
+4. **Homebrew.** Restrict a separate `homebrew` environment to the `main` branch. Store a
+   fine-grained token there as `HOMEBREW_TAP_TOKEN` (only `iiwish/homebrew-tap`, Contents: read
+   and write). Set the repository variable `HOMEBREW_RELEASE_ENABLED` to `true`. Only the final
+   tap step receives this secret. It updates `Formula/kgdiff.rb` on the tap's `main` only for
+   the latest stable release, after validating the four public downloads against the formula.
 
-Releases before these steps still build and check everything; the artifacts stay with the
-workflow run.
+### Recover one native channel
+
+Use [Native distribution](../.github/workflows/native-release.yml) on `main` while the original
+`native-*` artifacts are retained. The source must be the **Release push to main** for the exact
+commit of the published tag, not a pull request, check run or local rebuild. A failed downstream
+job is recoverable when "Version or publish" succeeded. The ordinary Release dispatch only builds
+and tests. Neither recovery channel calls the registry publishers, creates releases or moves tags.
+
+For example, run the read-only check for 0.12.8:
+
+```sh
+gh workflow run native-release.yml --ref main -f version=0.12.8 -f run_id=49441309295 -f channel=check
+```
+
+After checking the run and CI, use the same inputs with `channel=assets`, then
+`channel=homebrew` if needed. Each requires its own switch. The assets job adds missing files
+only. A different digest, incomplete upload or conflicting formula stops the job; investigate
+instead of deleting or replacing it. Matching assets and a byte-identical formula are no-ops.
+The original build produces build provenance. A backfill signs a separate
+`https://github.com/iiwish/kgdiff/attestations/native-backfill/v1` predicate identifying the
+original SHA, run URL and version, not a claim to have rebuilt those files.
 
 ## PyPI: pykgdiff
 
