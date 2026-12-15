@@ -1,5 +1,12 @@
 # @kgdiff/cli
 
+## 0.12.8
+
+### Patch Changes
+
+- d92d899: Filter `kgdiff mcp`'s `list_changes` by hunk `kind`, replay `phase` and exact `node` ID. Filters apply together before pagination. Each match keeps its original review order and delta operations.
+- cd1784b: Send several outputs to the null device in one run (`--json /dev/null --delta /dev/null`, or `--json NUL --delta NUL` on Windows). Outputs cannot share other files or overwrite inputs.
+
 ## 0.12.7
 
 ### Patch Changes
