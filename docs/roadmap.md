@@ -67,9 +67,9 @@ Last reviewed 2026-12-10, after 0.12.7.
   `after_text`) and `list_changes` (pages of `--json`'s hunks) are in 0.12.7; the SDK's client
   called them on a build before the release, not from the published package. Not done: the client's roots (paths resolve against the working
   directory) and any tool that writes a graph.
-- **Native binaries on GitHub releases and a Homebrew formula.** The workflow is ready
-  ([Releasing](releasing.md#native-binaries-and-crates)); it needs the `native` environment,
-  its token and `NATIVE_RELEASE_ENABLED`.
+- **Native distribution.** Verify the published archives, both installers and an installation
+  from `iiwish/tap/kgdiff`. [Releasing](releasing.md#native-binaries-and-crates) covers the
+  separate GitHub and Homebrew environments and recovery of either channel.
 
 ## 0.13, the next breaking release
 
