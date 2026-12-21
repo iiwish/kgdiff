@@ -139,13 +139,7 @@ export interface NodeStyle {
 }
 
 export type NodeLook =
-  | 'neutral'
-  | 'solid'
-  | 'added'
-  | 'ringed'
-  | 'ringHalo'
-  | 'ghost'
-  | 'deprecated';
+  'neutral' | 'solid' | 'added' | 'ringed' | 'ringHalo' | 'ghost' | 'deprecated';
 
 export interface LookOptions {
   readonly labelBefore?: boolean;

@@ -40,12 +40,7 @@ export type EdgeKey = string;
 
 /** JSON-compatible attribute value. */
 export type AttrValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly AttrValue[]
-  | { readonly [key: string]: AttrValue };
+  string | number | boolean | null | readonly AttrValue[] | { readonly [key: string]: AttrValue };
 
 export type Attrs = { readonly [key: string]: AttrValue };
 
@@ -154,11 +149,7 @@ export interface KGEdge {
  * - `invalid-attr`: an attribute value that is not JSON (function, symbol, undefined), dropped.
  */
 export type GraphIssueCode =
-  | 'duplicate-node'
-  | 'dangling-edge'
-  | 'duplicate-edge'
-  | 'empty-id'
-  | 'invalid-attr';
+  'duplicate-node' | 'dangling-edge' | 'duplicate-edge' | 'empty-id' | 'invalid-attr';
 
 export interface GraphIssue {
   readonly code: GraphIssueCode;
