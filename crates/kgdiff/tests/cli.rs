@@ -1912,3 +1912,53 @@ fn adjacent_unsafe_integer_ids_are_distinct() {
     assert_eq!(r.stderr, "");
     assert!(r.stdout.contains("2 nodes"), "{}", r.stdout);
 }
+
+#[test]
+fn applied_id_graph_keeps_parallel_copies_and_conflicts_require_an_override() {
+    let empty = r#"{"format":"kgdiff.graph","version":1,"nodes":[{"id":"a"}],"edges":[]}"#;
+    let copies = r#"{"nodes":[{"id":"a"}],"edges":[{"id":"x","source":"a","target":"a"},{"id":"y","source":"a","target":"a"}]}"#;
+    let files = [("a.json", empty), ("b.json", copies)];
+    let made = run(
+        &["a.json", "b.json", "--edge-identity=id", "--delta"],
+        &files,
+    );
+    assert_eq!(made.code, 0, "{}", made.stderr);
+    let applied = run(
+        &["apply", "a.json", "d.json"],
+        &[("a.json", empty), ("d.json", &made.stdout)],
+    );
+    assert_eq!(applied.code, 0, "{}", applied.stderr);
+    assert!(
+        applied.stdout.contains(r#""edgeIdentity":"id""#),
+        "{}",
+        applied.stdout
+    );
+    let again = run(
+        &["a.json", "out.json", "--delta"],
+        &[("a.json", empty), ("out.json", &applied.stdout)],
+    );
+    assert_eq!(again.stderr, "");
+    assert_eq!(again.stdout, made.stdout);
+    let explicit = empty.replace(
+        r#""version":1"#,
+        r#""version":1,"edgeIdentity":"structure""#,
+    );
+    let pair = [
+        ("out.json", applied.stdout.as_str()),
+        ("other.json", explicit.as_str()),
+    ];
+    let conflict = run(&["out.json", "other.json"], &pair);
+    assert_eq!(conflict.code, 2, "{}", conflict.stderr);
+    assert!(conflict.stderr.contains("--edge-identity"));
+    assert_eq!(
+        run(&["out.json", "other.json", "--edge-identity=id"], &pair).code,
+        0
+    );
+    let legacy = run(&["a.json", "a.json", "--delta"], &files);
+    assert_eq!(
+        parse_json(&legacy.stdout)
+            .get("edgeIdentity")
+            .and_then(Value::as_str),
+        Some("structure")
+    );
+}

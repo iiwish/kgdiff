@@ -9,8 +9,9 @@ use kgdiff_core::model::FacetKind;
 use kgdiff_core::options::{DanglingEdges, resolve_edge_identity, resolve_match_options};
 use kgdiff_core::{
     ApplyOptions, Delta, ErrorCode, KGraph, NormalizeOptions, apply_delta, diff, diff_from_json,
-    diff_to_json, graph_to_json, hash_graph, invert_delta, match_nodes, pack_diff_json,
-    resolve_options, unpack_diff_json,
+    diff_to_json, graph_to_json, hash_graph, invert_delta, match_nodes,
+    options::{graph_edge_identity, resolve_graph_options},
+    pack_diff_json, unpack_diff_json,
 };
 use kgdiff_layout::{
     LayoutOptions, extend_layout, layout_after, layout_diff, layout_diff_on, layout_from_json,
@@ -303,18 +304,27 @@ pub fn computed_diff_json(
 }
 
 fn diff_text(before: &str, after: &str, diff_options: &str) -> Result<kgdiff_core::DiffResult> {
-    let options = resolve_options(options(diff_options, "the diff options")?.as_ref())?;
+    let mut given = options(diff_options, "the diff options")?;
+    // JSON options can spell an omitted identity as null.
+    if let Some(Value::Object(o)) = &mut given
+        && o.get("edgeIdentity") == Some(&Value::Null)
+    {
+        o.remove("edgeIdentity");
+    }
     let graph = |text: &str, what: &str| {
         json::Parser::new(text)
             .big_integers_as_text(true)
             .parse()
             .map_err(|e| Failure::invalid_input(format!("{what} is not JSON: {e}")))
     };
-    Ok(diff(
-        &graph(before, "the before graph")?,
-        &graph(after, "the after graph")?,
-        &options,
-    )?)
+    let before = graph(before, "the before graph")?;
+    let after = graph(after, "the after graph")?;
+    let options = resolve_graph_options(
+        given.as_ref(),
+        graph_edge_identity(&before)?,
+        graph_edge_identity(&after)?,
+    )?;
+    Ok(diff(&before, &after, &options)?)
 }
 
 fn issues_value(graph: &KGraph) -> Value {

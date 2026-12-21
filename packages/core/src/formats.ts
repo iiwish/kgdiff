@@ -5,7 +5,7 @@
  * `@kgdiff/compute` re-exports these declarations: both packages have the same types and the same
  * `FORMAT_EXTENSIONS` object.
  */
-import type { GraphInput } from './types.js';
+import type { EdgeIdentity, GraphInput } from './types.js';
 
 export type FormatId =
   /** kgdiff native JSON and the common JSON graph shapes (auto-detected). */
@@ -194,6 +194,8 @@ export interface ParseResult {
   readonly format: FormatId;
   /** Detected JSON dialect (json format only). */
   readonly dialect?: JsonDialect;
+  /** Edge identity declared by a marked graph document. */
+  readonly edgeIdentity?: EdgeIdentity;
   /** Prefix map (declared + well-known) for compact display of IRIs. */
   readonly prefixes: Readonly<Record<string, string>>;
   /**

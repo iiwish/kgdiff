@@ -52,8 +52,8 @@ mod term;
 mod turtle;
 mod xml;
 
-use kgdiff_core::KgdiffError;
 use kgdiff_core::js::{JsStr, Object, Value};
+use kgdiff_core::{EdgeIdentity, KgdiffError};
 
 pub use detect::FORMAT_EXTENSIONS;
 /// Parses a JSON document as kgdiff reads it: any depth, and lone surrogate escapes refused.
@@ -362,6 +362,8 @@ pub struct ParseResult {
     pub format: FormatId,
     /// The detected JSON dialect (json only).
     pub dialect: Option<JsonDialect>,
+    /// Edge identity declared by a marked graph, before normalization.
+    pub edge_identity: Option<EdgeIdentity>,
     /// Prefix map (declared + well-known), sorted by name.
     pub prefixes: Object,
     /// Display names the source gives its relations, by edge predicate.
@@ -378,6 +380,9 @@ impl ParseResult {
         out.insert("format", self.format.id());
         if let Some(dialect) = self.dialect {
             out.insert("dialect", dialect.id());
+        }
+        if let Some(identity) = self.edge_identity {
+            out.insert("edgeIdentity", identity.as_str());
         }
         out.insert("prefixes", Value::Object(self.prefixes.clone()));
         out.insert(
@@ -423,6 +428,7 @@ pub fn parse_graph(text: &str, options: &ParseOptions<'_>) -> Result<ParseResult
         None => detect_format(text, filename)?,
     };
     let mut warnings = Warnings::new();
+    let mut edge_identity = None;
     let parsed = match format {
         FormatId::Json | FormatId::JsonLd => {
             let mut data = json::parse_json_text(text, format == FormatId::Json)?;
@@ -441,7 +447,14 @@ pub fn parse_graph(text: &str, options: &ParseOptions<'_>) -> Result<ParseResult
                 )?;
                 from_rdf(rdf::map_rdf(document, &options.rdf, &mut warnings))
             } else {
-                let out = json::parse_json(&data, &options.json, &mut warnings)?;
+                let mut out = json::parse_json(&data, &options.json, &mut warnings)?;
+                edge_identity = kgdiff_core::options::graph_edge_identity(&data)?;
+                // Keep the declaration when a host passes parseGraph(...).graph to diff.
+                if let Some(identity) = edge_identity {
+                    out.graph.insert("format", "kgdiff.graph");
+                    out.graph.insert("version", 1.0);
+                    out.graph.insert("edgeIdentity", identity.as_str());
+                }
                 Parsed {
                     graph: out.graph,
                     prefixes: None,
@@ -527,6 +540,7 @@ pub fn parse_graph(text: &str, options: &ParseOptions<'_>) -> Result<ParseResult
     }
     Ok(ParseResult {
         graph,
+        edge_identity,
         format,
         dialect,
         prefixes: prefixes.unwrap_or_else(|| PrefixTable::for_user(None).record_object()),

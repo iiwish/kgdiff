@@ -119,7 +119,7 @@ const MAIN: &[Section] = &[
             d(
                 "--edge-identity <mode>",
                 "Edge identity: structure, id",
-                "structure",
+                "file or structure",
             ),
             e(
                 "--hierarchy <predicate>",

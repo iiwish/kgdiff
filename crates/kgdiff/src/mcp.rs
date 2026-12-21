@@ -397,6 +397,7 @@ impl Tool {
             "match",
             "threshold",
             "hierarchy",
+            "edge_identity",
             "ignore_attrs",
         ];
         out.extend_from_slice(match self {
@@ -425,6 +426,7 @@ const SHARED_PROPERTIES: &str = r#"
     "match": {"type": "string", "enum": ["id", "auto", "similarity"], "description": "Node matching, as --match: id, auto (the default) or similarity. Use similarity when node ids are generated on each run, as in LLM extraction."},
     "threshold": {"type": "number", "minimum": 0, "maximum": 1, "description": "The similarity acceptance threshold, as --threshold (default 0.82)."},
     "hierarchy": {"type": "array", "items": {"type": "string"}, "description": "Hierarchy predicates, as --hierarchy; they replace the defaults when given."},
+    "edge_identity": {"type": "string", "enum": ["structure", "id"], "description": "Override the graph files’ edge identity, as --edge-identity."},
     "ignore_attrs": {"type": "array", "items": {"type": "string"}, "description": "Attributes to ignore when comparing, as --ignore-attr."}"#;
 
 fn input_schema(tool: Tool) -> Value {
@@ -673,6 +675,7 @@ fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
                     io.cwd()
                 ),
             );
+            text = text.replace("--edge-identity (edgeIdentity)", "edge_identity");
             // The report's path is the argument `output` here, not the flag `--html`.
             if tool == Tool::WriteReport {
                 text = text.replacen("error: --html \"", "error: output \"", 1);
@@ -836,6 +839,9 @@ fn command_line(tool: Tool, arguments: &Object) -> Result<Call, String> {
     }
     for predicate in list("hierarchy")? {
         argv.push(format!("--hierarchy={predicate}"));
+    }
+    if let Some(identity) = string("edge_identity")? {
+        argv.push(format!("--edge-identity={identity}"));
     }
     for key in list("ignore_attrs")? {
         argv.push(format!("--ignore-attr={key}"));

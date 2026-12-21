@@ -1232,3 +1232,24 @@ fn takes_no_arguments_and_has_a_help_page() {
     );
     assert_eq!(file.code, 0, "{}", file.stderr);
 }
+
+#[test]
+fn graph_identity_conflicts_have_a_tool_override() {
+    let graph =
+        r#"{"format":"kgdiff.graph","version":1,"edgeIdentity":"id","nodes":[],"edges":[]}"#;
+    let (answers, _) = legacy(
+        io().file("a.json", graph)
+            .file("b.json", graph.replace("\"id\"", "\"structure\"")),
+        &[
+            call(1, "diff_graphs", r#"{"before":"a.json","after":"b.json"}"#),
+            call(
+                2,
+                "diff_graphs",
+                r#"{"before":"a.json","after":"b.json","edge_identity":"id"}"#,
+            ),
+        ],
+    );
+    assert!(is_error(&answers[0]));
+    assert!(text(&answers[0], 0).contains("edge_identity"));
+    assert!(!is_error(&answers[1]));
+}

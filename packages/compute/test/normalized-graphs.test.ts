@@ -1,6 +1,6 @@
 /**
  * Normalized graphs (`KGraph`s) given to the engine. They are passed as `graphToJSON` writes them,
- * and a `kgdiff.graph` document leaves out three things a `KGraph` has: its edge identity, the
+ * and a `kgdiff.graph` document leaves out the
  * issues its normalization found and its nodes' positions. Each must reach the result as it does
  * for the graphs as input (the corpus' expected files, written by the native engine) and as `diff`
  * of 0.10 kept it. Nodes' `implicit` flag is in the document.
@@ -207,12 +207,19 @@ describe.runIf(enabled)('normalized graphs given to the engine', () => {
     expect(layoutText(await layoutPackage.layoutGraph(b))).toBe(layoutText(layoutGraphSync(b)));
   });
 
-  it('two graphs of different edge identities, or one graph as input: the default', () => {
+  it('inherits one declaration, rejects conflicts and respects explicit options', () => {
     const b = normalize(before, { edgeIdentity: 'id' });
-    const expected = text(diffSync(before, after));
-    expect(text(diffSync(b, normalize(after)))).toBe(expected);
-    expect(text(diffSync(b, after))).toBe(expected);
-    expect(diffSync(b, after).options.edgeIdentity).toBe('structure');
+    const doc = JSON.stringify(graphToJSON(b));
+    expect(diffSync(b, after).options.edgeIdentity).toBe('id');
+    expect(diffSync(after, doc).options.edgeIdentity).toBe('id');
+    expect(() => diffSync(b, normalize(after))).toThrow(/edgeIdentity/);
+    expect(diffSync(b, normalize(after), { edgeIdentity: 'structure' }).options.edgeIdentity).toBe(
+      'structure',
+    );
+    expect(json.normalize(doc, { edgeIdentity: 'id' })).toBe(doc);
+    expect(JSON.parse(json.parseGraph(doc)).edgeIdentity).toBe('id');
+    expect(diffSync(JSON.parse(json.parseGraph(doc)).graph, after).options.edgeIdentity).toBe('id');
+    expect(graphToJSON(normalize(after))).not.toHaveProperty('edgeIdentity');
   });
 
   it('a re-keyed graph has the issues of its re-normalization, as in 0.10', () => {

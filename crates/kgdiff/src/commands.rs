@@ -7,7 +7,7 @@ use kgdiff_core::model::FacetKind;
 use kgdiff_core::{
     ApplyOptions, Delta, DiffResult, EdgeIdentity, ErrorCode, KGraph, Locale, MatchStrategy,
     NormalizeOptions, apply_delta, diff_to_json, graph_to_json, hash_graph, normalize,
-    resolve_options,
+    options::resolve_graph_options,
 };
 use kgdiff_formats::{FormatId, JsonTextError, ParseResult, ParseWarning, parse_deep_json};
 use kgdiff_report::html::{GZIP_THRESHOLD, render_report_html, report_payload};
@@ -225,9 +225,19 @@ fn json_text(value: &Value, pretty: bool) -> String {
     text
 }
 
-fn run_diff_engine(before: Value, after: Value, options: &Value) -> CliResult<DiffResult> {
-    let result =
-        resolve_options(Some(options)).and_then(|o| kgdiff_core::diff(&before, &after, &o));
+fn run_diff_engine(
+    before: ParseResult,
+    after: ParseResult,
+    options: &Value,
+) -> CliResult<DiffResult> {
+    let result = resolve_graph_options(Some(options), before.edge_identity, after.edge_identity)
+        .and_then(|o| {
+            kgdiff_core::diff(
+                &Value::Object(before.graph),
+                &Value::Object(after.graph),
+                &o,
+            )
+        });
     result.map_err(|error| {
         if error.code == ErrorCode::InvalidInput {
             let message = error.message.clone();
@@ -339,11 +349,7 @@ pub fn read_and_diff(
         Vec::new()
     };
     let (before_format, after_format) = (before.format, after.format);
-    let result = run_diff_engine(
-        Value::Object(before.graph),
-        Value::Object(after.graph),
-        &o.diff,
-    )?;
+    let result = run_diff_engine(before, after, &o.diff)?;
     report_issues(ctx, io, &before_input, &result.before);
     report_issues(ctx, io, &after_input, &result.after);
 
@@ -660,7 +666,7 @@ pub fn graph_output_json(graph: &KGraph, source: Option<&str>) -> Value {
         meta.insert("source", source);
     }
     let mut out = Object::new();
-    for key in ["format", "version"] {
+    for key in ["format", "version", "edgeIdentity"] {
         if let Some(v) = full.get(key) {
             out.insert(key, v.clone());
         }
