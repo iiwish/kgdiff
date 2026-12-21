@@ -203,7 +203,8 @@ Map every before edge into union-id space (endpoints through the node mapping). 
 
 1. **Exact**: same union key (or same id in `id` mode) → candidate `unchanged`; compare `label`
    and `attrs` → facets `label`, `attrs` → `modified` if any. Parallel copies of one triple are
-   paired content-first (identical copies stay `unchanged`), then in key order. In `id` mode an
+   paired by exact content first, then by label and attributes excluding `ignoreAttrs`, then
+   by key. The delta retains all attributes, including ignored ones. In `id` mode an
    id keeps its identity even when its endpoints or predicate change (→ `retarget` /
    `predicate` facets).
 2. **Carried by merge / split**: a remaining before edge with an endpoint in a merge source `x`

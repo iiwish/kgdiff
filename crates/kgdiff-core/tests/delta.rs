@@ -147,3 +147,38 @@ fn a_delta_applies_when_an_edge_id_is_the_key_of_parallel_copies() {
         assert_eq!(hash_graph(&back), hash_graph(&d.before));
     }
 }
+
+#[test]
+fn parallel_copies_pair_exact_then_visible_content_and_keep_the_full_delta() {
+    use kgdiff_core::model::ChangeStatus;
+    let copies = |a: &str, b: &str| {
+        graph(&format!(
+            r#"{{"nodes":[{{"id":"x"}},{{"id":"y"}}],"edges":[
+        {{"source":"x","target":"y","attrs":{{"ignored":0,"value":"keep"}}}},
+        {{"source":"x","target":"y","attrs":{{"ignored":1,"value":"{a}"}}}},
+        {{"source":"x","target":"y","attrs":{{"ignored":2,"value":"{b}"}}}}]}}"#
+        ))
+    };
+    let before = copies("keep", "other");
+    let mut options = DiffOptions::default();
+    options.ignore_attrs = vec!["ignored".into()];
+    for (after, changes) in [(copies("other", "keep"), 0), (copies("changed", "keep"), 1)] {
+        let d = diff(&before, &after, &options).unwrap();
+        assert_eq!(
+            d.edges
+                .iter()
+                .filter(|e| e.status == ChangeStatus::Modified)
+                .count(),
+            changes
+        );
+        assert_eq!(d.hunks.len(), changes);
+        assert!(!d.delta.ops.is_empty());
+        let (there, skipped) = apply_delta(&d.before, &d.delta, ApplyOptions::default()).unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(hash_graph(&there), hash_graph(&d.after));
+        let (back, skipped) =
+            apply_delta(&there, &invert_delta(&d.delta), ApplyOptions::default()).unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(hash_graph(&back), hash_graph(&d.before));
+    }
+}

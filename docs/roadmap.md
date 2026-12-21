@@ -92,6 +92,7 @@ is implemented for 0.13. The graph and delta document versions stay at v1.
 - [x] Keep direction across GraphML, GEXF and JSON. Order undirected endpoints and hide their arrows.
 - [x] Preserve unsafe integer literals as text in graph JSON.
 - [x] Record ID-based edge identity in graph files and reject conflicting defaults.
+- [x] Pair parallel edges by exact content, then visible content under `--ignore-attr`, then key.
 
 Regenerate deltas whose base hashes change. Remaining items for 0.13 follow.
 
@@ -100,7 +101,6 @@ Regenerate deltas whose base hashes change. Remaining items for 0.13 follow.
 | **`DiffResult` behind accessors** (Rust). Its vectors are public and its lookups index them lazily: changing a vector after a lookup makes the next one miss (#155). Read-only accessors, as `KGraph` has. | Removes public fields |
 | **`CliIo` in Rust's idiom** (`columns() -> Option<f64>`, `now() -> String`, paths as `&str`). | Changes a public trait (marked experimental) |
 | **`entity_type` as a type field** (what LightRAG calls an entity's type). | Changes the output for JSON inputs that have such a field |
-| **Parallel edges under `--ignore-attr`.** Copies of an edge that differ only in an ignored attribute are not paired first as identical, because the comparison includes the ignored attributes: two copies whose ignored attribute is swapped are reported as two modified edges. The delta is right and applies. | Changes the diff reported for such inputs |
 
 ## Not scheduled
 
