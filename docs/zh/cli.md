@@ -69,6 +69,8 @@ kgdiff --help | --version | help [apply|completion|mcp]
 | `--no-merges`、`--no-splits`        | 关闭合并 / 拆分检测                                                                                           |
 | `--lang <tags>`                     | RDF 标签的语言偏好，逗号分隔（例如 `zh,en`）                                                                  |
 
+在 `--match auto` 下，如果至少匹配了 10 对节点、没有一对按相同 id 匹配，且至少 80% 的匹配对出现 `rekey`，CLI 会在 stderr 提示尝试 `--match similarity`。只有每次运行生成的 id 没有业务含义时才适合忽略它们。提示不会自动切换策略，`-q` 可隐藏提示。
+
 ### 报告选项
 
 | 选项                              | 含义                                                                 |

@@ -194,6 +194,17 @@ fn lists_the_three_tools_with_their_schemas() {
         .map(|t| t.get("name").and_then(Value::as_str).unwrap())
         .collect();
     assert_eq!(names, ["diff_graphs", "list_changes", "write_report"]);
+    let description = tools[0]
+        .get("inputSchema")
+        .unwrap()
+        .get("properties")
+        .unwrap()
+        .get("match")
+        .unwrap()
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap();
+    assert!(description.contains("Use similarity") && description.contains("LLM extraction"));
     for tool in tools {
         let schema = tool.get("inputSchema").unwrap();
         assert_eq!(schema.get("type").and_then(Value::as_str), Some("object"));
@@ -591,6 +602,31 @@ fn write_report_writes_the_report_of_o_and_returns_its_path() {
     );
     assert_eq!(cli.code, 0, "{}", cli.stderr);
     assert_eq!(io_after.written_text(&path), cli.file(&path));
+}
+
+#[test]
+fn write_report_suggests_the_mcp_match_argument() {
+    let d = dataset("llm-extraction");
+    let arguments = format!(
+        r#"{{"before":{},"after":{},"output":"report.html"}}"#,
+        quoted(&d.before),
+        quoted(&d.after)
+    );
+    let (answers, _) = legacy(io(), &[call(1, "write_report", &arguments)]);
+    let answer = &answers[0];
+    assert!(!is_error(answer), "{}", text(answer, 0));
+    let messages = structured(answer)
+        .get("messages")
+        .and_then(Value::as_array)
+        .unwrap();
+    let mut lines = messages.iter().filter_map(Value::as_str);
+    assert!(
+        lines
+            .clone()
+            .any(|line| line.contains(r#"match: "similarity""#))
+    );
+    assert!(!lines.any(|line| line.contains("--match similarity")));
+    assert_eq!(text(answer, 1), json::to_string(structured(answer)));
 }
 
 #[test]

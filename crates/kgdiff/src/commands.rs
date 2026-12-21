@@ -3,9 +3,11 @@
 //! delta and writes the patched graph as kgdiff JSON.
 
 use kgdiff_core::js::{self, Object, Value, json};
+use kgdiff_core::model::FacetKind;
 use kgdiff_core::{
-    ApplyOptions, Delta, DiffResult, EdgeIdentity, ErrorCode, KGraph, NormalizeOptions,
-    apply_delta, diff_to_json, graph_to_json, hash_graph, normalize, resolve_options,
+    ApplyOptions, Delta, DiffResult, EdgeIdentity, ErrorCode, KGraph, Locale, MatchStrategy,
+    NormalizeOptions, apply_delta, diff_to_json, graph_to_json, hash_graph, normalize,
+    resolve_options,
 };
 use kgdiff_formats::{FormatId, JsonTextError, ParseResult, ParseWarning, parse_deep_json};
 use kgdiff_report::html::{GZIP_THRESHOLD, render_report_html, report_payload};
@@ -366,6 +368,15 @@ pub fn read_and_diff(
 
 /// Runs the diff command; the exit code.
 pub fn run_diff(o: &DiffCommandOptions, io: &mut dyn CliIo) -> CliResult<u8> {
+    run_diff_with_match_hint(o, io, "--match similarity")
+}
+
+/// Use the caller's argument syntax only in the hint, leaving paths and other messages intact.
+pub(crate) fn run_diff_with_match_hint(
+    o: &DiffCommandOptions,
+    io: &mut dyn CliIo,
+    similarity: &str,
+) -> CliResult<u8> {
     let ctx = OutputContext::new(io, &o.common);
     check_no_overwrite(
         io,
@@ -421,6 +432,25 @@ pub fn run_diff(o: &DiffCommandOptions, io: &mut dyn CliIo) -> CliResult<u8> {
         after_format,
         prefixes,
     } = read_and_diff(o, &ctx, io)?;
+    // Inferred matches exclude equal ids. Require enough pairs to avoid guessing from a tiny overlap.
+    let stats = &result.stats;
+    let matched = stats.nodes.modified + stats.nodes.unchanged;
+    if result.options.r#match.strategy == MatchStrategy::Auto
+        && matched >= 10
+        && matched == result.matches.len()
+        && stats.facets[FacetKind::Rekey.index()] >= matched - matched / 5
+    {
+        let hint = if ctx.locale == Locale::ZhCn {
+            format!(
+                "大多数匹配节点的 id 发生了变化。如果每次运行都会生成新的 id，可用 {similarity} 忽略 id 变化。"
+            )
+        } else {
+            format!(
+                "Most matched nodes changed id. If ids are generated on each run, try {similarity} to ignore id changes."
+            )
+        };
+        ctx.notice(io, &format_warning(&hint, &ctx.err_paint));
+    }
     let generator = format!("kgdiff {VERSION}");
 
     // HTML: written to -o, or to a temporary file when only --open was given.

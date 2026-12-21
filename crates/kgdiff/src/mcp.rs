@@ -41,7 +41,7 @@ use kgdiff_report::{MarkdownOptions, Painter, render_markdown};
 
 use crate::VERSION;
 use crate::args::{Command, STDIO, parse_command_line};
-use crate::commands::{read_and_diff, run_diff};
+use crate::commands::{read_and_diff, run_diff_with_match_hint};
 use crate::errors::{CliResult, bug_report_url, format_error};
 use crate::inputs::{MISSING_FILE_HINT, resolve_path};
 use crate::io::{CliIo, Env, FileStat, StdinError, ViewerBundle, ViewerMissing};
@@ -422,7 +422,7 @@ const SHARED_PROPERTIES: &str = r#"
     "format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of both graphs, as --format; auto (the default) detects it from the file name and content. A side passed as text needs a format other than auto, here or in before_format / after_format."},
     "before_format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of the before graph, as --before-format; it overrides format."},
     "after_format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of the after graph, as --after-format; it overrides format."},
-    "match": {"type": "string", "enum": ["id", "auto", "similarity"], "description": "Node matching, as --match: id, auto (the default) or similarity."},
+    "match": {"type": "string", "enum": ["id", "auto", "similarity"], "description": "Node matching, as --match: id, auto (the default) or similarity. Use similarity when node ids are generated on each run, as in LLM extraction."},
     "threshold": {"type": "number", "minimum": 0, "maximum": 1, "description": "The similarity acceptance threshold, as --threshold (default 0.82)."},
     "hierarchy": {"type": "array", "items": {"type": "string"}, "description": "Hierarchy predicates, as --hierarchy; they replace the defaults when given."},
     "ignore_attrs": {"type": "array", "items": {"type": "string"}, "description": "Attributes to ignore when comparing, as --ignore-attr."}"#;
@@ -1017,7 +1017,7 @@ fn write_report(
     options: &crate::args::DiffCommandOptions,
     io: &mut Capture<'_>,
 ) -> CliResult<(Vec<String>, Object)> {
-    run_diff(options, io)?;
+    run_diff_with_match_hint(options, io, r#"match: "similarity""#)?;
     let output = options.html.as_deref().unwrap_or_default();
     let path = resolve_path(io, output);
     let text = format!("Wrote the report to {path}.");
