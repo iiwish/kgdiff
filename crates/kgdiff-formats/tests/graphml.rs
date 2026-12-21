@@ -89,7 +89,7 @@ fn fields_are_typed_by_their_keys_and_mapped_as_in_json() {
     );
     assert_eq!(
         element(&result, "edges", |e| has(e, "predicate", "结盟")),
-        r#"{"source":"刘备","target":"孙权","predicate":"结盟","attrs":{"since":208}}"#
+        r#"{"source":"刘备","target":"孙权","predicate":"结盟","attrs":{"since":208,"undirected":true}}"#
     );
     let meta = result.graph.get("meta").map(json::to_string);
     assert_eq!(meta.as_deref(), Some(r#"{"name":"chibi","version":"1"}"#));
@@ -360,7 +360,7 @@ fn the_ends_of_an_undirected_edge_are_in_one_order() {
         ))
     };
     let ends = |result: &ParseResult| element(result, "edges", |_| true);
-    let ab = r#"{"source":"a","target":"b"}"#;
+    let ab = r#"{"source":"a","target":"b","attrs":{"undirected":true}}"#;
     let ba = r#"{"source":"b","target":"a"}"#;
     assert_eq!(
         ends(&graph("undirected", r#"<edge source="a" target="b"/>"#)),

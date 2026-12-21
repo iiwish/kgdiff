@@ -1962,3 +1962,29 @@ fn applied_id_graph_keeps_parallel_copies_and_conflicts_require_an_override() {
         Some("structure")
     );
 }
+
+#[test]
+fn direction_changes_round_trip_and_an_old_undirected_base_is_rejected() {
+    let directed = r#"<graphml><graph edgedefault="directed"><node id="a"/><node id="b"/><edge source="a" target="b"/></graph></graphml>"#;
+    let undirected = directed.replace("directed", "undirected");
+    let files = || {
+        io().file("a.graphml", directed)
+            .file("b.graphml", undirected.as_str())
+    };
+    let d = delta_of(files(), "a.graphml", "b.graphml", "d.json");
+    let delta = kgdiff_core::Delta::from_value(&parse_json(&d)).unwrap();
+    assert!(!delta.ops.is_empty());
+    let inverse = json::to_string(&kgdiff_core::invert_delta(&delta).to_value());
+    for (base, patch) in [("a.graphml", &d), ("b.graphml", &inverse)] {
+        let out = run_with(
+            &["apply", base, "d.json", "--verify-target"],
+            files().file("d.json", patch.as_str()),
+        );
+        assert_eq!(out.code, 0, "{}", out.stderr);
+    }
+    // 0.12's undirected base had ordered ends and no direction attribute.
+    let old = run_with(&["apply", "b.graphml", "d.json"], files().file("d.json", d));
+    assert_eq!(old.code, 2);
+    assert!(old.stderr.contains("not the base"));
+    assert!(old.stdout.is_empty());
+}

@@ -104,7 +104,7 @@ fn nodes_edges_and_their_typed_attributes() {
     );
     assert_eq!(
         element(&result, "edges", |e| has(e, "id", "0")),
-        r#"{"id":"0","source":"曹操","target":"赤壁","predicate":"参战","attrs":{"weight":1}}"#
+        r#"{"id":"0","source":"曹操","target":"赤壁","predicate":"参战","attrs":{"undirected":true,"weight":1}}"#
     );
     // The graph's name is its `name` attribute.
     let meta = result.graph.get("meta").map(json::to_string);
@@ -324,7 +324,7 @@ fn the_ends_of_an_undirected_edge_are_in_one_order() {
         ))
     };
     let ends = |result: &ParseResult| element(result, "edges", |_| true);
-    let ab = r#"{"source":"a","target":"b"}"#;
+    let ab = r#"{"source":"a","target":"b","attrs":{"undirected":true}}"#;
     let ba = r#"{"source":"b","target":"a"}"#;
     assert_eq!(
         ends(&graph("undirected", r#"<edge source="b" target="a"/>"#)),

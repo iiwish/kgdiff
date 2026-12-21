@@ -579,6 +579,7 @@ export type ParseWarningCode =
 | 'multiple-ontologies'
 | 'json-index-ids'
 | 'json-ignored-fields'
+| 'edge-direction-conflict'
 | 'json-non-finite'
 | 'jsonld-unmapped-terms'
 | 'obo-unknown-stanza'

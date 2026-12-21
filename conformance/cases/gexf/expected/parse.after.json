@@ -55,6 +55,7 @@
         "target": "赤壁",
         "predicate": "参战",
         "attrs": {
+          "undirected": true,
           "weight": 0.5
         }
       },
@@ -65,14 +66,18 @@
         "predicate": "结盟",
         "label": "结盟",
         "attrs": {
-          "since": 208
+          "since": 208,
+          "undirected": true
         }
       },
       {
         "id": "4",
         "source": "周瑜",
         "target": "赤壁",
-        "predicate": "指挥"
+        "predicate": "指挥",
+        "attrs": {
+          "undirected": true
+        }
       },
       {
         "id": "3",
@@ -86,6 +91,7 @@
         "target": "赤壁",
         "predicate": "参战",
         "attrs": {
+          "undirected": true,
           "weight": 1
         }
       }

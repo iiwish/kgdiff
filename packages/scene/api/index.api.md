@@ -118,6 +118,7 @@ export type GlyphKind = 'merge-arrow' | 'split-arrow' | 'replacement-arrow' | 'e
 
 export interface GlyphVisual {
     alpha: number;
+    arrow?: boolean;
     color: string;
     curvature: number;
     dash: readonly number[] | null;
@@ -289,6 +290,8 @@ export interface SceneEdge {
     readonly status: ChangeStatus;
     readonly t: number;
     readonly tb: number;
+    readonly undirectedAfter?: boolean;
+    readonly undirectedBefore?: boolean;
 }
 
 export function sceneFromReport(json: unknown, options?: SceneOptions): Scene;

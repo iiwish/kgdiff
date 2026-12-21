@@ -212,6 +212,9 @@ export interface SceneEdge {
   /** Node indices of the before-version endpoints (equal to s / t unless retargeted / carried). */
   readonly sb: number;
   readonly tb: number;
+  /** Absence means directed. The union uses the surviving side. */
+  readonly undirectedBefore?: boolean;
+  readonly undirectedAfter?: boolean;
   readonly status: ChangeStatus;
   readonly role: EdgeRole;
   readonly family: Family;
@@ -538,7 +541,7 @@ export interface EdgeVisual {
   dash: readonly number[] | null;
   /** Dash offset for flow animation (px). */
   dashOffset: number;
-  /** The edge has an arrowhead at its target (every edge is directed). */
+  /** Whether the current side has an arrowhead at its target. */
   arrow: boolean;
   /**
    * Arrowhead LOD: drawn from this camera zoom on. 0 for changed / selected / hovered edges
@@ -568,13 +571,15 @@ export type GlyphKind =
  *  - `split-arrow`: arc with arrowhead from a split source to one of its targets.
  *  - `replacement-arrow`: arc with arrowhead from a deprecated node to its replacement.
  *  - `edge-ghost`: the before form of a retargeted / carried edge (where the edge was), drawn
- *    like an edge with an arrowhead: dashed ghost in overlays, solid while crossfading in replay.
+ *    with the original direction: dashed ghost in overlays, solid while crossfading in replay.
  *  - `move-arrow`: reserved; not emitted by the scene.
  *  - `suggestion`: dotted link between a removed and an added node that may be the same, with a
  *    `?` label.
  *  - `pivot`: a dot of diameter `width` px at (x1, y1) — the endpoint a retargeted edge keeps.
  */
 export interface GlyphVisual {
+  /** Override the glyph kind’s default arrowhead, e.g. for an undirected ghost. */
+  arrow?: boolean;
   kind: GlyphKind;
   /** Endpoint centers (world units); for `pivot` both are the dot position. */
   x1: number;

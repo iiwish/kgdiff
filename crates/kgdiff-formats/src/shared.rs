@@ -184,6 +184,17 @@ impl AttrBag {
         }
     }
 
+    pub fn set_undirected(&mut self, enabled: bool, warnings: &mut Warnings) {
+        if let Some(values) = self.values.swap_remove("undirected")
+            && values.iter().any(|v| v.as_bool() != Some(enabled))
+        {
+            direction_conflict(warnings);
+        }
+        if enabled {
+            self.add("undirected", Value::Bool(true));
+        }
+    }
+
     pub fn has(&self, key: &str) -> bool {
         self.values.contains_key(key)
     }
@@ -215,6 +226,31 @@ impl AttrBag {
 }
 
 // ─── Nodes and edges ─────────────────────────────────────────────────────────
+
+/// A direction flag is present only when true. The format takes precedence over data.
+pub fn direction_flag(fields: &mut Object, key: &str, enabled: bool, warnings: &mut Warnings) {
+    if let Some(value) = fields.remove(key)
+        && value.as_bool() != Some(enabled)
+    {
+        direction_conflict(warnings);
+    }
+    if enabled {
+        fields.insert(key, true);
+    }
+}
+
+fn direction_conflict(warnings: &mut Warnings) {
+    warnings.count(
+        ParseWarningCode::EdgeDirectionConflict,
+        |n| {
+            format!(
+                "Edge direction overrides {} named undirected or mutual.",
+                plural(n, "conflicting field")
+            )
+        },
+        1,
+    );
+}
 
 /// A node position (`Point`), as JSON gives it.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -963,6 +963,8 @@ struct JsonMapper<'a, 'w> {
     warnings: &'w mut Warnings,
     ignored: Ignored,
     extra_edges: Vec<Object>,
+    undirected: Option<bool>,
+    multigraph: bool,
     /// d3 only: node ids by array index, for links that reference nodes by index.
     ids_by_index: Vec<Option<String>>,
     id_set: IndexSet<String>,
@@ -990,7 +992,19 @@ pub fn parse_json_from(
     source: Option<&'static str>,
 ) -> Result<JsonParseOutput, KgdiffError> {
     let shape = detect_shape(data)?;
+    // Marked documents carry ordinary attributes and already have their final endpoints.
+    let root = shape
+        .root
+        .filter(|r| r.get("format").and_then(Value::as_str) != Some("kgdiff.graph"));
+    let undirected = if shape.dialect == JsonDialect::Graphology {
+        Some(root.and_then(|r| r.get("options")?.get("type")?.as_str()) == Some("undirected"))
+    } else {
+        root.and_then(|r| r.get("directed")?.as_bool()).map(|d| !d)
+    };
     let mut mapper = JsonMapper {
+        undirected,
+        multigraph: matches!(shape.dialect, JsonDialect::D3 | JsonDialect::Kgdiff)
+            && root.and_then(|r| r.get("multigraph")?.as_bool()) == Some(true),
         shape: &shape,
         fields,
         warnings,
@@ -1390,8 +1404,16 @@ impl<'a> JsonMapper<'a, '_> {
     fn edge(&mut self, raw: &'a Value, index: usize) -> Result<Object, KgdiffError> {
         let mut reader = self.reader(raw, false, index)?;
         let dialect = self.shape.dialect;
-        let source = self.endpoint(&mut reader, true, index)?;
-        let target = self.endpoint(&mut reader, false, index)?;
+        let mut source = self.endpoint(&mut reader, true, index)?;
+        let mut target = self.endpoint(&mut reader, false, index)?;
+        if self.multigraph && reader.raw_value("key").is_some() {
+            *self.dropped.entry("key".to_owned()).or_insert(0) += 1;
+        }
+        let direction = if dialect == JsonDialect::Graphology {
+            as_boolean(reader.raw_value("undirected")).or(self.undirected)
+        } else {
+            self.undirected
+        };
         let id = match dialect {
             JsonDialect::Graphology => as_id(reader.raw_value("key")),
             JsonDialect::G6 => {
@@ -1418,10 +1440,15 @@ impl<'a> JsonMapper<'a, '_> {
         } else {
             reader.rest(&mut attrs, self.warnings)?;
         }
-        if dialect == JsonDialect::Graphology
-            && reader.raw_value("undirected") == Some(&Value::Bool(true))
+        if let Some(enabled) = direction {
+            attrs.set_undirected(enabled, self.warnings);
+        }
+        // XML readers supply the flag on each link. Compare resolved IDs,
+        // including d3 indices and mapped fields, in UTF-16 code unit order.
+        if (direction == Some(true) || (self.source.is_some() && attrs.has("undirected")))
+            && compare_strings(&source, &target).is_gt()
         {
-            attrs.add("undirected", Value::Bool(true));
+            std::mem::swap(&mut source, &mut target);
         }
         self.note_dropped(&reader);
         Ok(make_edge(&EdgeFields {

@@ -61,6 +61,7 @@ kgdiff 自己的格式，也是 `kgdiff apply` 写出的格式：
 | 字段                                     | 含义                                                                 |
 | ---------------------------------------- | -------------------------------------------------------------------- |
 | `format`、`version`                      | `"kgdiff.graph"` 和 `1`：可以不写，但要写就一起写；见下文            |
+| `edgeIdentity`                           | 带格式标记的图可选填 `"id"`，保留内容相同、ID 不同的平行边           |
 | `meta.name`、`meta.version`              | 显示在标题行和标题里                                                 |
 | `nodes[].id`                             | 必填，且唯一                                                         |
 | `nodes[].label`                          | 显示名称；标签变化即改名                                             |
@@ -95,6 +96,8 @@ kgdiff  zoo v1 → v2                              节点 3 → 4 · 关系 2 �
 
 [`graph.v1.json`](../../packages/core/schema/graph.v1.json) 是 kgdiff JSON 的 JSON Schema。`@kgdiff/core` 里带有它（`@kgdiff/core/schema/graph.v1.json`），也可以从 `https://cdn.jsdelivr.net/npm/@kgdiff/core/schema/graph.v1.json` 获取。在文件的 `$schema` 里写上它，编辑器就能补全和检查；也可以在 kgdiff 读取之前，用它校验流水线的产出，例如 LLM 的结构化输出。这份 Schema 描述的是规范形式：kgdiff 也能读更宽松的文件，比如数字 id、写在 `name` 里的标签，以及会归入 `attrs` 的其他字段。同一目录下的 `diff.v1.json` 和 `delta.v1.json` 分别描述 `--json` 和 `--delta` 写出的内容，`report.v1.json` 描述 HTML 报告里嵌入的数据，`diff-packed.v1.json` 和 `layout.v2.json` 描述其中打包的 diff 和布局。
 
+按边 ID 标识的图在 `version` 后写入 `"edgeIdentity": "id"`。比较时优先使用 `--edge-identity`（MCP 的 `edge_identity`、JavaScript 的 `edgeIdentity`），其次沿用文件声明，未声明时默认用 `structure`。两份文件声明冲突时需显式指定。应用增量时使用增量中的声明。`parseGraph` 在 `edgeIdentity` 中返回声明，直接调用 `normalize` 时需把它传入选项。带格式标记的图保留端点原序，`undirected` 按普通属性读取。
+
 ## 其他 JSON 图结构
 
 kgdiff 会识别 JSON 的结构（d3 / NetworkX node-link、Cytoscape.js、AntV G6 v5、graphology、vis-network），并读取以下字段：
@@ -109,6 +112,10 @@ kgdiff 会识别 JSON 的结构（d3 / NetworkX node-link、Cytoscape.js、AntV 
 | 废弃与替代 | `deprecated`、`replacedBy`         |
 
 节点的其他字段会成为属性。只和绘制有关的字段（渲染状态、样式、形状类型）会被丢弃，并给出警告。
+
+节点 ID、边 ID、端点及属性中的整数，超出 ±9,007,199,254,740,991 时按原文保留为字符串。带小数点或指数的数字仍按双精度读取。请将原始图文本传给 `parseGraph`，或在创建 JavaScript 对象前给大整数 ID 加引号，避免舍入后丢失数字。
+
+node-link JSON 的 `directed: false` 对 `links` 和不带格式标记的 `edges` 都生效。`multigraph: true` 时会忽略 NetworkX 在每对端点内编号的 `key` 并发出警告。graphology 单条边的 `undirected` 优先于图的 `options.type: "undirected"`。
 
 无论哪种 JSON 结构，超出双精度范围的数字（`1e400`）都会保留为字符串 `"Infinity"` 或 `"-Infinity"`，并给出警告，而不是被丢掉。字符串里单独转义的半个代理对（`"\ud800"`）会报错：kgdiff 只读取合法的 Unicode 文本。
 
@@ -127,11 +134,9 @@ GraphML 文档先读成 NetworkX 对同一张图给出的 node-link 数据，再
 | key 的 `<default>`                              | 没有为这个 key 写 `<data>` 的节点或边都取这个值                     |
 | yEd 的 `<y:NodeLabel>`、`<y:EdgeLabel>`         | 节点或边的标签（没有别的字段充当标签时）                            |
 
-**方向。** 有向边的两端按文件里写的顺序保留。无向边（`edgedefault="undirected"`，或边上写了 `directed="false"`）的两端按固定顺序排列，所以 `a – b` 和 `b – a` 是同一条边：图库按遇到节点的先后写两端，同一次抽取跑两遍，顺序就可能不同。
+**方向。** 边的 `directed` 优先于图的 `edgedefault`。各格式的无向边均带 `undirected: true`，端点按 UTF-16 码元排序，查看器不画箭头。有向边保留端点原序。字段与方向声明冲突时采用声明的方向，并发出 `edge-direction-conflict` 警告。
 
-方向本身不是 kgdiff 比较的图的一部分：它只决定边的两端按什么顺序排，别无他用。一张图在前一版里存成有向、后一版里存成无向，两端相同，比较结果是没有变化。保留方向计划在 kgdiff 0.13 做，因为它会改变现在已经能读的文件读出来的内容。
-
-**和 node-link JSON 是同一张图。** NetworkX 把一张有向图分别存成 GraphML 和 node-link JSON，在 kgdiff 看来是同一张图，拿这两个文件比较不会有变化。有两种情况例外，要等 kgdiff 0.13 用同样的方式读 node-link JSON：无向图在 JSON 里把一条边写成 `b – a` 时（JSON 保留文件里的顺序）；以及多重图，它的平行边在 JSON 里带 `key` 字段，在 GraphML 里没有。
+`a → b` 变为 `a – b` 算修改。按结构标识时，`b → a` 变为 `a – b` 算删除再新增。方向和大整数的精确值会影响图哈希。受影响输入的 0.12 增量需重新生成，严格应用会拒绝基图哈希不匹配的增量。
 
 **边的 id。** NetworkX 把多重图平行边的 key 写成 `<edge id>`，每一对节点都从 0 数起。两条边共用的 id 不算 id：这时 kgdiff 不从文件里读任何边 id，并给出警告（`graphml-shared-edge-ids`）。
 
@@ -166,7 +171,7 @@ GEXF（1.1 到 1.3）的读法和 GraphML 一样：先读成 node-link 数据，
 
 有两处是照着 NetworkX 的写法来的。它给每个节点都写 `label`，节点没有标签时写的就是 id：只是重复 id 的标签不算标签，这时节点的 `name` 或 `title` 充当标签，和 node-link JSON 一样。它还把名叫 `type` 的边属性写成边的 `type`：不是 `directed`、`undirected`、`mutual` 的 `type` 就按这个属性读，也就是关系名。
 
-方向和 GraphML 相同：无向边（图的 `defaultedgetype`，或边自己的 `type`）的两端按固定顺序排列。除此之外不保留方向：`mutual` 按 `directed` 读，边的 `type` 变了，比较结果是没有变化。Gephi 和 NetworkX 给边编的号会读成边的 id；除非指定 `--edge-identity id`，否则它们不参与比较。所以一张有向图存成 GEXF 和 node-link JSON 是同一张图；无向图和多重图的差别同 GraphML 一节所述。`<default>` 能补出多少字段的限制也和 GraphML 相同。
+边的 `type` 优先于图的 `defaultedgetype`。无向边遵循 GraphML 的规则。`mutual` 保留原始端点顺序，写入 `mutual: true`。按 `id` 标识时，Gephi 和 NetworkX 的边 ID 参与比较。默认值数量限制同 GraphML。
 
 以下内容会略过并给出警告：
 

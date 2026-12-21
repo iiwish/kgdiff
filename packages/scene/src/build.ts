@@ -383,6 +383,8 @@ export function buildScene(
       ...(labelBefore !== undefined && labelBefore !== label ? { labelBefore } : {}),
       curvature: curv.primary[j] as number,
       hunk: hunkOf(e.hunk),
+      undirectedBefore: e.before?.attrs.undirected === true,
+      undirectedAfter: e.after?.attrs.undirected === true,
       presentBefore: e.before !== undefined || e.beforeKey !== undefined,
       presentAfter: e.after !== undefined || e.afterKey !== undefined,
       hierarchical: e.hierarchical,

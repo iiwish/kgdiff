@@ -174,6 +174,8 @@ pub enum ParseWarningCode {
     JsonIndexIds,
     /// JSON: element fields that are not part of the graph were dropped.
     JsonIgnoredFields,
+    /// A field disagreed with the direction declared by the format.
+    EdgeDirectionConflict,
     /// JSON: numbers beyond the range of a double were kept as `"Infinity"` / `"-Infinity"`.
     JsonNonFinite,
     /// JSON-LD: keys that expand to no IRI were dropped.
@@ -221,6 +223,7 @@ impl ParseWarningCode {
             ParseWarningCode::RdfListResources => "rdf-list-resources",
             ParseWarningCode::MultipleOntologies => "multiple-ontologies",
             ParseWarningCode::JsonIndexIds => "json-index-ids",
+            ParseWarningCode::EdgeDirectionConflict => "edge-direction-conflict",
             ParseWarningCode::JsonIgnoredFields => "json-ignored-fields",
             ParseWarningCode::JsonNonFinite => "json-non-finite",
             ParseWarningCode::JsonLdUnmappedTerms => "jsonld-unmapped-terms",

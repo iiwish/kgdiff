@@ -30,7 +30,7 @@ use kgdiff_core::js::{self, IndexMap, IndexSet, Object, Value};
 
 use crate::ParseWarningCode;
 use crate::shared::{
-    Warnings, compare_strings, invalid_input_with, is_integer_lexical, plural, strip_bom,
+    Warnings, direction_flag, invalid_input_with, is_integer_lexical, plural, strip_bom,
     typed_value,
 };
 use crate::xml::{XmlElement, XmlError, XmlHandler, is_xml_space, line_of, parse_xml, syntax};
@@ -465,15 +465,6 @@ impl DefaultBudget {
     }
 }
 
-/// The ends of an undirected edge in code unit order, so that `a - b` and `b - a` are one edge.
-pub(crate) fn undirected_ends<'a>(source: &'a str, target: &'a str) -> (&'a str, &'a str) {
-    if compare_strings(source, target) == std::cmp::Ordering::Greater {
-        (target, source)
-    } else {
-        (source, target)
-    }
-}
-
 /// Turns what was read into node-link data.
 struct Builder<'a> {
     keys: &'a IndexMap<String, Key>,
@@ -581,23 +572,15 @@ pub fn read_graphml(text: &str, warnings: &mut Warnings) -> Result<Value, Kgdiff
     let shared = shared_ids(&reader.edges);
     let mut links: Vec<Value> = Vec::with_capacity(reader.edges.len());
     for edge in &reader.edges {
-        let (source, target) = if edge.undirected {
-            undirected_ends(&edge.source, &edge.target)
-        } else {
-            (edge.source.as_str(), edge.target.as_str())
-        };
         let mut own = Object::new();
-        own.insert("source", source);
-        own.insert("target", target);
+        own.insert("source", edge.source.as_str());
+        own.insert("target", edge.target.as_str());
         if let Some(id) = edge.id.as_deref().filter(|_| shared == 0) {
             own.insert("id", id);
         }
-        links.push(Value::Object(builder.fields(
-            &edge.data,
-            Domain::Edge,
-            edge.label.as_deref(),
-            own,
-        )?));
+        let mut link = builder.fields(&edge.data, Domain::Edge, edge.label.as_deref(), own)?;
+        direction_flag(&mut link, "undirected", edge.undirected, warnings);
+        links.push(Value::Object(link));
     }
     let graph = builder.fields(&reader.graph_data, Domain::Graph, None, Object::new())?;
 

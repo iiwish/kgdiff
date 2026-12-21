@@ -1363,7 +1363,9 @@ class SceneResolver implements VisualResolver {
     ev.alpha = st.alpha;
     ev.dash = st.dash;
     ev.dashOffset = 0;
-    ev.arrow = st.arrow;
+    const edge = this.scene.edges[j]!;
+    ev.arrow =
+      st.arrow && !(st.before || !edge.presentAfter ? edge.undirectedBefore : edge.undirectedAfter);
     ev.arrowMinZoom = st.changed ? 0 : LOD.arrow;
     ev.progress = 1;
     ev.fromTarget = false;
@@ -1707,6 +1709,10 @@ class SceneResolver implements VisualResolver {
     else if (spec.edge >= 0 && nodes[spec.a]?.visible !== true) return false;
 
     g.kind = spec.kind;
+    g.arrow =
+      spec.role === G_GHOST
+        ? !this.scene.edges[spec.edge]!.undirectedBefore
+        : spec.role === G_TRAIL || spec.role === G_REPLACEMENT;
     if (spec.role === G_PIVOT) {
       const { nx, ny, nr } = this;
       const px = nx[spec.a] as number;

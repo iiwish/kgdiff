@@ -1,6 +1,6 @@
 # RFC 0004: What a graph holds (direction, big ids, edge identity)
 
-- **Status:** Accepted. Nothing is implemented; the [decisions](#open-decisions) D-1 to D-9 are
+- **Status:** Implemented for 0.13. The [decisions](#open-decisions) D-1 to D-9 are
   taken as proposed (2026-12-08).
 - **Date:** 2026-12-08.
 - **Release:** 0.13, the next breaking release, not before the end of December 2026

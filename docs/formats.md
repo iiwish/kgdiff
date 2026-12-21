@@ -66,6 +66,7 @@ kgdiff's own format, and what `kgdiff apply` writes:
 | Field                                    | Meaning                                                                                    |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `format`, `version`                      | `"kgdiff.graph"` and `1`: optional, but together; see below                                |
+| `edgeIdentity`                           | Optional on marked graphs. Use `"id"` to keep otherwise identical parallel edges distinct. |
 | `meta.name`, `meta.version`              | Shown in headers and titles                                                                |
 | `nodes[].id`                             | Required and unique                                                                        |
 | `nodes[].label`                          | The display name; a changed label is a rename                                              |
@@ -102,6 +103,13 @@ deltas. A file without them is still read, by its shape. A file with them is rea
 without guessing, a version kgdiff does not support is refused, and so is a diff or a delta given
 where a graph is expected, with a message that says what the file is.
 
+Writers include `"edgeIdentity": "id"` after `version` for graphs keyed by edge ID. A diff uses
+`--edge-identity` (MCP `edge_identity`, JavaScript `edgeIdentity`) when supplied, then the files'
+declaration, then `structure`. If the files declare different modes, choose one explicitly.
+`apply` uses the delta's mode. `parseGraph` reports the declaration in `edgeIdentity`. Pass it
+to `normalize` when normalizing directly. Marked documents preserve endpoint order and treat
+`undirected` as an ordinary attribute.
+
 [`graph.v1.json`](../packages/core/schema/graph.v1.json) is the JSON Schema of kgdiff JSON.
 `@kgdiff/core` ships it as `@kgdiff/core/schema/graph.v1.json`, and it is served at
 `https://cdn.jsdelivr.net/npm/@kgdiff/core/schema/graph.v1.json`. Name it in `$schema` for
@@ -129,6 +137,15 @@ graphology, vis-network) and reads these fields:
 Other node fields become attributes. Fields that only matter for drawing (rendering state, styles,
 shape types) are dropped with a warning.
 
+Integer literals outside ±9,007,199,254,740,991 become strings with their exact digits in node
+and edge IDs, endpoints and attributes. Fractions and exponents stay doubles. Pass graph text
+to `parseGraph` or quote large IDs before creating JavaScript objects. A rounded number cannot
+recover its original digits.
+
+Node-link JSON with `directed: false` orders undirected endpoints under both `links` and unmarked
+`edges`. With `multigraph: true`, kgdiff drops NetworkX's per-pair `key` with a warning.
+In graphology, an edge's `undirected` flag overrides `options.type: "undirected"`.
+
 In every JSON shape, a number too large for a double (`1e400`) is kept as the string `"Infinity"`
 or `"-Infinity"`, with a warning, rather than lost. A string with half of a surrogate pair escaped
 on its own (`"\ud800"`) is an error: kgdiff only reads well-formed Unicode.
@@ -149,21 +166,14 @@ every other JSON graph: the fields above mean the same.
 | `<default>` of a key                         | the value of every node or edge that has no `<data>` for the key                |
 | yEd's `<y:NodeLabel>`, `<y:EdgeLabel>`       | the label of the node or the edge, when no field is                             |
 
-**Direction.** A directed edge keeps its ends as written. An undirected one
-(`edgedefault="undirected"`, or `directed="false"` on the edge) has them in one order, so that
-`a – b` and `b – a` are the same edge: a library writes the ends in the order it met the nodes,
-which differs between two runs of an extraction.
+**Direction.** An edge's `directed` overrides `edgedefault`. Undirected edges carry
+`undirected: true`, use UTF-16 code unit order for endpoints across formats, and have no
+arrowheads in the viewer. Directed edges keep their written order. Conflicting data fields
+yield to the declared direction with an `edge-direction-conflict` warning.
 
-Direction itself is not part of the graph kgdiff compares: it decides the order of an edge's
-ends and nothing else. A graph that is saved directed in one version and undirected in the next,
-with the same ends, compares as unchanged. Keeping direction is planned for kgdiff 0.13, since
-it changes what is read from files that are read today.
-
-**The same graph as node-link JSON.** A directed graph that NetworkX saves as GraphML and as
-node-link JSON is the same graph to kgdiff, and comparing the two files shows no change. Two
-cases differ, until kgdiff 0.13 reads node-link JSON the same way: an undirected graph whose
-JSON writes an edge as `b – a` (JSON keeps the ends as written), and a multigraph, whose
-parallel edges carry a `key` field in JSON and none in GraphML.
+Changing `a → b` to `a – b` modifies the edge. With structural identity, changing `b → a`
+to `a – b` removes one edge and adds another. Direction and exact integer digits affect hashes.
+Regenerate 0.12 deltas for affected inputs. Strict application rejects a mismatched base hash.
 
 **Edge ids.** NetworkX writes the keys of a multigraph's parallel edges as `<edge id>`, counted
 from 0 for every pair of nodes. Ids that two edges share are not ids: kgdiff then reads no edge
@@ -215,13 +225,9 @@ its label, as in node-link JSON. And it writes an edge attribute named `type` as
 `type`: a `type` that is not `directed`, `undirected` or `mutual` is read as that attribute,
 which is the relation.
 
-Direction is as in GraphML: an undirected edge (the graph's `defaultedgetype`, or the edge's
-`type`) has its ends in one order, and direction is not otherwise kept: `mutual` is read as
-`directed`, and an edge whose `type` changes compares as unchanged. The numbers Gephi and NetworkX give edges as ids are read as
-edge ids; they play no part in a comparison unless you ask for `--edge-identity id`. So a
-directed graph saved as GEXF and as node-link JSON is the same graph; an undirected graph and a
-multigraph differ as described for GraphML. The limit on what `<default>` values may add is
-GraphML's.
+An edge's `type` overrides `defaultedgetype`. Undirected edges follow the GraphML rules.
+`mutual` keeps the written endpoints and sets `mutual: true`. Gephi and NetworkX edge IDs
+participate in comparisons under `id` identity. GraphML's limit on defaults also applies.
 
 Left out with a warning:
 
