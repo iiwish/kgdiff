@@ -432,7 +432,7 @@ export function diffAndLayout(
  */
 export const json = {
   /**
-   * `diffToJSON(diff(before, after, options))`: the `kgdiff.diff` document (`compute`). Two
+   * `diffToJSON(diff(before, after, options))`: the `kgdiff.diff` document (`compute`).
    * An explicit edge identity overrides graph declarations.
    */
   diff: (before: GraphSource, after: GraphSource, options?: DiffOptions | string): string =>

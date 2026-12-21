@@ -174,7 +174,7 @@ describe.runIf(enabled)('the WebAssembly build reproduces the corpus', () => {
         delete applied.meta.source;
         if (Object.keys(applied.meta).length === 0) delete applied.meta;
       }
-      expect(line(JSON.stringify(applied))).toBe(expected('apply.json'));
+      expect(line(stringifyGraph(applied))).toBe(expected('apply.json'));
     });
 
     it('the layouts, byte for byte the native ones', () => {

@@ -120,7 +120,7 @@ pub fn text_similarity(a: &str, b: &str) -> f64 {
 /// `graphToJSON(normalize(graph, options))`: the `kgdiff.graph` document.
 pub fn normalize_json(graph: &str, options_text: &str) -> Result<String> {
     let graph = normalize_text(graph, "the graph", normalize_options(options_text)?)?;
-    Ok(json::to_string(&graph_to_json(&graph)))
+    Ok(json::graph_string(&graph_to_json(&graph), false))
 }
 
 /// `normalize(graph, options).issues`.

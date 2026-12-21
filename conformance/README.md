@@ -111,7 +111,7 @@ With `before` and `after` the two inputs:
    its backslash (`cli-errors`).
 3. **Diff** the two parsed graphs: `result = diff(parse.before.graph, parse.after.graph, options)`.
    Then:
-   - `graph.<side>.json` = `JSON.stringify(graphToJSON(result.<side>)) + "\n"`;
+   - `graph.<side>.json` = `stringifyGraph(graphToJSON(result.<side>)) + "\n"`;
    - `issues.json` = `{ before: result.before.issues, after: result.after.issues }`;
    - `hashes.json` = `{ before: hashGraph(result.before), after: hashGraph(result.after) }` (equal
      to the delta's `base.hash` and `target.hash`);
@@ -132,6 +132,10 @@ With `before` and `after` the two inputs:
      `radii`, `hidden` and `components` (each component's node ids, in `json.components` order).
      Positions, bounds and the layout document's version are left out: a conforming layout
      reproduces everything here, not the positions (RFC 0002, "Layout decision").
+
+Graph files (`graph.<side>.json` and `apply.json`) use `stringifyGraph`, which appends `.0`
+to doubles whose absolute value is in [2^53, 10^21). This keeps them numeric on reread.
+The graph reader treats integer literals outside the safe range as strings (RFC 0004).
 
 `JSON.stringify` here means ECMAScript's, in particular: numbers in the shortest round-trip form
 of `Number::toString` (`1e+21`, `1e-7`, `0.000001`, `1` for `1.0`, `0` for `-0`); object keys
