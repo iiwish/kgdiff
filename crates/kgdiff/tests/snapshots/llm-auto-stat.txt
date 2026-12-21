@@ -1,0 +1,22 @@
+kgdiff  curie-extraction run-a → run-b     39 → 40 nodes · 55 → 59 edges
+
+  +3 added   −2 removed   ~37 modified            58 changes in 42 hunks
+  ++++++++−−−−~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+         added  removed  modified  unchanged
+  nodes      3        2        37          0
+  edges      8        4         4         47
+
+  By type
+  Person        12 +−~~~~~~~~~~
+  Place          7 ~~~~~~~
+  Organization   5 +~~~~
+  Element        4 ~~~~
+  Phenomenon     4 ~~~~
+  Award          2 ~~
+  Instrument     2 ~~
+  Mineral        2 +−
+  Disease        1 ~
+  Event          1 ~
+  Technique      1 ~
+  Work           1 ~

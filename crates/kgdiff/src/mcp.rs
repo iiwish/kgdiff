@@ -422,7 +422,7 @@ const SHARED_PROPERTIES: &str = r#"
     "format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of both graphs, as --format; auto (the default) detects it from the file name and content. A side passed as text needs a format other than auto, here or in before_format / after_format."},
     "before_format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of the before graph, as --before-format; it overrides format."},
     "after_format": {"type": "string", "enum": ["auto", "json", "jsonld", "turtle", "ntriples", "nquads", "trig", "rdfxml", "obo", "graphml", "gexf"], "description": "The format of the after graph, as --after-format; it overrides format."},
-    "match": {"type": "string", "enum": ["id", "auto", "similarity"], "description": "Node matching, as --match: id, auto (the default) or similarity."},
+    "match": {"type": "string", "enum": ["id", "auto", "similarity"], "description": "Node matching, as --match: id, auto (the default) or similarity. Use similarity when node ids are generated on each run, as in LLM extraction."},
     "threshold": {"type": "number", "minimum": 0, "maximum": 1, "description": "The similarity acceptance threshold, as --threshold (default 0.82)."},
     "hierarchy": {"type": "array", "items": {"type": "string"}, "description": "Hierarchy predicates, as --hierarchy; they replace the defaults when given."},
     "ignore_attrs": {"type": "array", "items": {"type": "string"}, "description": "Attributes to ignore when comparing, as --ignore-attr."}"#;

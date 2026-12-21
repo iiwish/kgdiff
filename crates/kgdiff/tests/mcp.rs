@@ -194,6 +194,17 @@ fn lists_the_three_tools_with_their_schemas() {
         .map(|t| t.get("name").and_then(Value::as_str).unwrap())
         .collect();
     assert_eq!(names, ["diff_graphs", "list_changes", "write_report"]);
+    let description = tools[0]
+        .get("inputSchema")
+        .unwrap()
+        .get("properties")
+        .unwrap()
+        .get("match")
+        .unwrap()
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap();
+    assert!(description.contains("Use similarity") && description.contains("LLM extraction"));
     for tool in tools {
         let schema = tool.get("inputSchema").unwrap();
         assert_eq!(schema.get("type").and_then(Value::as_str), Some("object"));

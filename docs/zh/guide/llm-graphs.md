@@ -16,6 +16,8 @@ LLM 抽取流水线（GraphRAG 之类）通常每次运行都会生成新的 id�
 kgdiff run-a.json run-b.json --match similarity
 ```
 
+在 `--match auto` 下，如果至少匹配了 10 对节点、没有一对按相同 id 匹配，且至少 80% 的匹配对出现 `rekey`，CLI 会在 stderr 提示尝试 `--match similarity`。只有每次运行生成的 id 没有业务含义时才适合忽略它们。提示不会自动切换策略，`-q` 可隐藏提示。
+
 ```
 kgdiff  curie-extraction run-a → run-b                       节点 39 → 40 · 关系 55 → 59
 

@@ -1845,3 +1845,58 @@ fn kgcl_of_identical_graphs_is_empty() {
     assert_eq!(r.code, 0);
     assert_eq!(r.file("same.kgcl"), "");
 }
+
+#[test]
+fn suggests_similarity_only_for_auto_with_widespread_id_changes() {
+    let mut d = dataset("llm-extraction");
+    d.flags.clear();
+    let auto = run_with(
+        &d.argv(&[
+            "--match", "auto", "--stat", "--locale", "en", "--color", "never",
+        ]),
+        io(),
+    );
+    assert_eq!(auto.stdout, include_str!("snapshots/llm-auto-stat.txt"));
+    assert!(auto.stderr.contains("--match similarity"));
+    assert!(!auto.stderr.contains(ESC));
+    let zh = run_with(&d.argv(&["--locale", "zh-CN", "--color", "always"]), io());
+    assert!(zh.stderr.contains("忽略 id 变化") && zh.stderr.contains(ESC));
+    for strategy in ["similarity", "id"] {
+        let r = run_with(&d.argv(&["--match", strategy]), io());
+        assert_eq!(r.code, 0);
+        assert!(!r.stderr.contains("--match similarity"));
+    }
+    assert!(run_with(&d.argv(&["-q"]), io()).stderr.is_empty());
+    assert!(
+        !run_with(&dataset("ontology-release").argv(&[]), io())
+            .stderr
+            .contains("--match similarity")
+    );
+}
+
+#[test]
+fn generated_id_hint_requires_ten_pairs_and_no_equal_ids() {
+    let graph = |prefix: &str, count: usize, stable: bool| {
+        let nodes = (0..count)
+            .map(|i| {
+                let p = if stable && i == 0 { "fixed" } else { prefix };
+                format!(r#"{{"id":"{p}{i}","label":"Concept {i}"}}"#)
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(r#"{{"nodes":[{nodes}],"edges":[]}}"#)
+    };
+    for (count, stable, expected) in [(9, false, false), (10, false, true), (10, true, false)] {
+        let input = io()
+            .file("a.json", graph("a", count, stable))
+            .file("b.json", graph("b", count, stable));
+        let r = run_with(&["a.json", "b.json"], input);
+        assert_eq!(r.code, 0);
+        assert_eq!(
+            r.stderr.contains("--match similarity"),
+            expected,
+            "{}",
+            r.stdout
+        );
+    }
+}

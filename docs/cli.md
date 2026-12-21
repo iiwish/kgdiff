@@ -88,6 +88,8 @@ run (`--json /dev/null --delta /dev/null`, or `--json NUL --delta NUL` on Window
 | `--no-merges`, `--no-splits`        | Disable merge / split detection                                                                                       |
 | `--lang <tags>`                     | RDF label language preference, comma-separated (e.g. `zh,en`)                                                         |
 
+With `--match auto`, the CLI suggests `--match similarity` on stderr when at least 10 node pairs match, none by equal id, and at least 80% have a `rekey` facet. Ignore ids only if they are generated per run and carry no meaning. The strategy stays unchanged. Use `-q` to silence the hint.
+
 ### Report options
 
 | Option                            | Meaning                                                                    |
