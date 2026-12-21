@@ -360,10 +360,9 @@ The experimental APIs, designed for embedding hosts, stay experimental until a h
 [Versioning](docs/versioning.md#experimental-apis)).
 
 **What comes next.** kgdiff stays on 0.x for a good while and improves there; nothing below
-waits for 1.0. Patch releases come on Tuesdays, and on Thursdays when a fix that users run into or
-an addition a host is waiting for is ready; a security fix comes at once. A breaking minor
-release comes no more often than about every six to eight weeks, with a migration guide. The plan by release, which
-the needs of the first host may reorder:
+waits for 1.0. Routine patch releases ship only on Tuesdays. Security fixes ship immediately.
+A breaking minor release comes no more often than about every six to eight weeks, with a
+migration guide. The needs of the first host may change the order of the plan below.
 
 - **0.12.x**: [0.12.8](https://github.com/iiwish/kgdiff/releases/tag/v0.12.8) supports filtered
   MCP change lists and multiple outputs to the null device. Follow-ups include
