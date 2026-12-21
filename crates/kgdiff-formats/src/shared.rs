@@ -239,7 +239,7 @@ pub fn direction_flag(fields: &mut Object, key: &str, enabled: bool, warnings: &
     }
 }
 
-fn direction_conflict(warnings: &mut Warnings) {
+pub(crate) fn direction_conflict(warnings: &mut Warnings) {
     warnings.count(
         ParseWarningCode::EdgeDirectionConflict,
         |n| {

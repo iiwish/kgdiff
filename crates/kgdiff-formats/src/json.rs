@@ -13,8 +13,8 @@ use kgdiff_core::{ErrorCode, KgdiffError};
 
 use crate::shared::{
     AttrBag, EdgeFields, MAX_NESTING, NodeFields, Position, Warnings, compare_strings,
-    invalid_input, invalid_input_with, line_column_details, make_edge, make_meta, make_node,
-    plural, sort_edges, sort_nodes, strip_bom, to_attr_value,
+    direction_conflict, invalid_input, invalid_input_with, line_column_details, make_edge,
+    make_meta, make_node, plural, sort_edges, sort_nodes, strip_bom, to_attr_value,
 };
 use crate::{JsonDialect, JsonFields, ParseWarningCode};
 
@@ -1406,11 +1406,15 @@ impl<'a> JsonMapper<'a, '_> {
         let dialect = self.shape.dialect;
         let mut source = self.endpoint(&mut reader, true, index)?;
         let mut target = self.endpoint(&mut reader, false, index)?;
-        if self.multigraph && reader.raw_value("key").is_some() {
-            *self.dropped.entry("key".to_owned()).or_insert(0) += 1;
-        }
         let direction = if dialect == JsonDialect::Graphology {
-            as_boolean(reader.raw_value("undirected")).or(self.undirected)
+            match reader.raw_value("undirected") {
+                Some(Value::Bool(value)) => Some(*value),
+                None | Some(Value::Null) => self.undirected,
+                Some(_) => {
+                    direction_conflict(self.warnings);
+                    self.undirected
+                }
+            }
         } else {
             self.undirected
         };
@@ -1426,6 +1430,17 @@ impl<'a> JsonMapper<'a, '_> {
             None => reader.first(PREDICATE_KEYS, as_id),
         };
         let label = reader.first(&["label"], as_id);
+        // A NetworkX key may already have been used by an explicit field mapping.
+        if self.multigraph
+            && !reader.consumed.contains("key")
+            && reader
+                .record
+                .get("key")
+                .is_some_and(|value| !value.is_null())
+        {
+            reader.consume("key");
+            *self.dropped.entry("key".to_owned()).or_insert(0) += 1;
+        }
         // Visualisation formats often name the relation only in `label`; kgdiff JSON never does.
         if dialect != JsonDialect::Kgdiff && predicate.is_none() {
             predicate.clone_from(&label);

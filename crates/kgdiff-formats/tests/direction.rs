@@ -95,3 +95,43 @@ fn conflicting_fields_warn_and_marked_documents_are_not_reinterpreted() {
         assert!(read(&multi).warnings[0].message.contains("key"));
     }
 }
+
+#[test]
+fn multigraph_only_warns_for_unused_non_null_keys() {
+    let mut options = kgdiff_formats::ParseOptions::default();
+    options.json.predicate = Some("key".into());
+    for field in ["links", "edges"] {
+        let text = format!(
+            r#"{{"multigraph":true,"nodes":[],"{field}":[{{"source":"a","target":"b","key":"rel"}}]}}"#
+        );
+        let parsed = parse_graph(&text, &options).unwrap();
+        assert!(parsed.warnings.is_empty());
+        let mapped = &parsed.graph.get("edges").unwrap().as_array().unwrap()[0];
+        assert_eq!(mapped.get("predicate").and_then(Value::as_str), Some("rel"));
+        assert!(mapped.get("attrs").is_none());
+
+        let null = text.replace(r#""rel""#, "null");
+        assert!(read(&null).warnings.is_empty());
+        assert_eq!(
+            edge(&null).get("attrs").unwrap().get("key"),
+            Some(&Value::Null)
+        );
+    }
+}
+
+#[test]
+fn invalid_graphology_direction_warns_and_uses_the_graph_default() {
+    let graph = r#"{"options":{"type":"undirected"},"nodes":[{"key":"a"},{"key":"b"}],"edges":[{"source":"b","target":"a","undirected":null}]}"#;
+    assert!(read(graph).warnings.is_empty());
+    for value in [r#""yes""#, "1"] {
+        let text = graph.replace("null", value);
+        let parsed = read(&text);
+        assert_eq!(parsed.warnings.len(), 1);
+        assert_eq!(
+            parsed.warnings[0].code,
+            ParseWarningCode::EdgeDirectionConflict
+        );
+        assert_eq!(edge(&text), edge(graph));
+        assert_eq!(edge(&text).get("source").and_then(Value::as_str), Some("a"));
+    }
+}
