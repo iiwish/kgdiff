@@ -117,6 +117,8 @@ function checkFormat(input: Readonly<Record<string, unknown>>): void {
       { version },
     );
   }
+  // Validate the declaration. The caller's options still select the identity.
+  resolveEdgeIdentity(input.edgeIdentity);
 }
 
 /** Ids are strings; finite numbers are accepted and stringified. Empty → undefined. */

@@ -209,6 +209,38 @@ fn rejects_malformed_input() {
 }
 
 #[test]
+fn checks_marked_identity_without_overriding_normalization_options() {
+    let marked = |value: &str| {
+        format!(
+            r#"{{"format":"kgdiff.graph","version":1,"nodes":[],"edges":[],"edgeIdentity":{value}}}"#
+        )
+    };
+    for value in [r#""bad""#, "null", "0"] {
+        let input = marked(value);
+        for result in [
+            normalize(&graph(&input), NormalizeOptions::default()),
+            kgdiff_core::normalize_json(&input, NormalizeOptions::default()),
+        ] {
+            let error = result.unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidInput);
+            assert!(error.message.contains("edgeIdentity"));
+        }
+    }
+    assert_eq!(
+        norm(&marked(r#""id""#)).edge_identity(),
+        EdgeIdentity::Structure
+    );
+    assert_eq!(
+        by_id(&marked(r#""structure""#)).edge_identity(),
+        EdgeIdentity::Id
+    );
+    assert_eq!(
+        norm(r#"{"nodes":[],"edges":[],"edgeIdentity":"bad"}"#).edge_identity(),
+        EdgeIdentity::Structure
+    );
+}
+
+#[test]
 fn checks_the_format_marker() {
     let plain = r#""nodes":[{"id":"a"}],"edges":[]"#;
     let marked = norm(&format!(

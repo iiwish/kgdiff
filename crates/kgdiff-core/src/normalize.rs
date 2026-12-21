@@ -15,7 +15,7 @@ use crate::js::{self, JsStr, Lookup, Object, Value, json};
 use crate::model::{
     Attrs, EdgeIdentity, EdgeKey, GraphIssue, GraphIssueCode, Id, KGEdge, KGNode, KGraph, Point,
 };
-use crate::options::{DanglingEdges, NormalizeOptions};
+use crate::options::{DanglingEdges, NormalizeOptions, resolve_edge_identity};
 use crate::text::{nfc_str, predicate_label, raw_predicate_label};
 use crate::util::sorted_unique;
 
@@ -81,6 +81,8 @@ fn check_format(input: &Object) -> Result<()> {
             version.cloned().unwrap_or(Value::Null),
         )])));
     }
+    // Validate the declaration. The caller's options still select the identity.
+    resolve_edge_identity(input.get("edgeIdentity"), EdgeIdentity::Structure)?;
     Ok(())
 }
 
