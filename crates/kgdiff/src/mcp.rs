@@ -42,10 +42,11 @@ use kgdiff_report::{MarkdownOptions, Painter, render_markdown};
 use crate::VERSION;
 use crate::args::{Command, STDIO, parse_command_line};
 use crate::commands::{read_and_diff, run_diff_with_match_hint};
-use crate::errors::{CliResult, bug_report_url, format_error};
-use crate::inputs::{MISSING_FILE_HINT, resolve_path};
+use crate::errors::{CliResult, Failure, bug_report_url, format_error};
+use crate::inputs::resolve_path;
 use crate::io::{CliIo, Env, FileStat, StdinError, ViewerBundle, ViewerMissing};
 use crate::output::OutputContext;
+use crate::paths;
 
 /// The protocol revision a request names in its `_meta` (MCP 2026-07-28).
 pub const PROTOCOL_VERSION: &str = "2026-07-28";
@@ -666,15 +667,22 @@ fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
             }
             Ok((texts, structured))
         }
-        Err(failure) => {
-            // Stdin is not an option here; where relative paths start is what helps.
-            let mut text = format_error(&failure, &Painter::plain(), false, None).replace(
-                MISSING_FILE_HINT,
-                &format!(
-                    "Check the path. Relative paths resolve against {}, the server's working directory. Use an absolute path or set the MCP server's working directory (cwd) to the directory containing your graphs.",
-                    io.cwd()
-                ),
-            );
+        Err(mut failure) => {
+            // The other input can have a different kind of path. Use the argument
+            // that failed, before formatting the error or resolving the path.
+            if let Failure::Cli(error) = &mut failure
+                && let Some(path) = &error.missing_input
+            {
+                error.hint = Some(if paths::is_absolute(path) {
+                    "Check the path.".to_owned()
+                } else {
+                    format!(
+                        "Check the path. Relative paths resolve against {}, the server's working directory. Use an absolute path or set the MCP server's working directory (cwd) to the directory containing your graphs.",
+                        io.cwd()
+                    )
+                });
+            }
+            let mut text = format_error(&failure, &Painter::plain(), false, None);
             text = text.replace("--edge-identity (edgeIdentity)", "edge_identity");
             // The report's path is the argument `output` here, not the flag `--html`.
             if tool == Tool::WriteReport {

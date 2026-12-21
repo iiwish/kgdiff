@@ -1257,3 +1257,49 @@ fn graph_identity_conflicts_have_a_tool_override() {
     assert!(text(&answers[0], 0).contains("edge_identity"));
     assert!(!is_error(&answers[1]));
 }
+
+#[test]
+fn missing_file_hints_use_the_failing_argument_before_path_resolution() {
+    let graph = r#"{"nodes":[],"edges":[]}"#;
+    let files = io().file("existing.json", graph);
+    let input = |id, before: &str, after: &str| {
+        call(
+            id,
+            "diff_graphs",
+            &format!(
+                r#"{{"before":{},"after":{}}}"#,
+                quoted(before),
+                quoted(after)
+            ),
+        )
+    };
+    let (answers, _) = legacy(
+        files,
+        &[
+            input(1, "existing.json", "/missing.json"),
+            input(2, "/missing.json", "missing-relative.json"),
+            input(3, "/work/existing.json", "missing-relative.json"),
+            input(4, "existing.json", r"C:\data\missing.json"),
+            input(5, r"\\server\share\missing.json", "existing.json"),
+            input(6, "existing.json", r"C:missing.json"),
+        ],
+    );
+    for (answer, absolute) in
+        answers
+            .iter()
+            .zip([true, true, false, cfg!(windows), cfg!(windows), false])
+    {
+        assert!(is_error(answer));
+        let message = text(answer, 0);
+        assert!(message.contains("missing"), "{message}");
+        let hint = message.lines().last().unwrap();
+        if absolute {
+            assert_eq!(hint, "hint: Check the path.", "{message}");
+        } else {
+            assert!(
+                hint.contains("Use an absolute path") && hint.contains("(cwd)"),
+                "{message}"
+            );
+        }
+    }
+}

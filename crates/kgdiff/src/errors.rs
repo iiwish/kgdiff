@@ -31,6 +31,8 @@ pub struct CliError {
     pub message: String,
     pub hint: Option<String>,
     pub cause: Option<Box<Failure>>,
+    /// Original argument for a missing input, before resolving it against cwd.
+    pub(crate) missing_input: Option<Box<str>>,
     location: &'static Location<'static>,
 }
 
@@ -42,6 +44,7 @@ impl CliError {
             message: message.into(),
             hint,
             cause: None,
+            missing_input: None,
             location: Location::caller(),
         }
     }

@@ -296,16 +296,19 @@ pub fn read_input(
             Ok(Some(bytes)) => bytes,
             Ok(None) => return Err(too_large(&where_, limit).into()),
             Err(error) => {
-                let hint = match system_error_code(&error) {
+                let code = system_error_code(&error);
+                let hint = match code {
                     Some("ENOENT") => Some(MISSING_FILE_HINT),
                     Some("EISDIR") => Some("Pass a file, not a directory."),
                     Some("EACCES") => Some("Check the file permissions."),
                     _ => None,
                 };
                 let message = format!("Cannot read {where_}: {}.", system_reason(&error));
-                return Err(input_error(message, hint.map(str::to_owned))
-                    .caused_by(error.into())
-                    .into());
+                let mut failure = input_error(message, hint.map(str::to_owned));
+                if code == Some("ENOENT") {
+                    failure.missing_input = Some(path.into());
+                }
+                return Err(failure.caused_by(error.into()).into());
             }
         };
         let base = paths::basename(path);
