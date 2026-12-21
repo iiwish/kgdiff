@@ -605,6 +605,31 @@ fn write_report_writes_the_report_of_o_and_returns_its_path() {
 }
 
 #[test]
+fn write_report_suggests_the_mcp_match_argument() {
+    let d = dataset("llm-extraction");
+    let arguments = format!(
+        r#"{{"before":{},"after":{},"output":"report.html"}}"#,
+        quoted(&d.before),
+        quoted(&d.after)
+    );
+    let (answers, _) = legacy(io(), &[call(1, "write_report", &arguments)]);
+    let answer = &answers[0];
+    assert!(!is_error(answer), "{}", text(answer, 0));
+    let messages = structured(answer)
+        .get("messages")
+        .and_then(Value::as_array)
+        .unwrap();
+    let mut lines = messages.iter().filter_map(Value::as_str);
+    assert!(
+        lines
+            .clone()
+            .any(|line| line.contains(r#"match: "similarity""#))
+    );
+    assert!(!lines.any(|line| line.contains("--match similarity")));
+    assert_eq!(text(answer, 1), json::to_string(structured(answer)));
+}
+
+#[test]
 fn write_report_keeps_the_overwrite_check() {
     let ok = r#"{"nodes":[],"edges":[]}"#;
     let (answers, io_after) = legacy(

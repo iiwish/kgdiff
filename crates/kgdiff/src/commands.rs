@@ -368,6 +368,15 @@ pub fn read_and_diff(
 
 /// Runs the diff command; the exit code.
 pub fn run_diff(o: &DiffCommandOptions, io: &mut dyn CliIo) -> CliResult<u8> {
+    run_diff_with_match_hint(o, io, "--match similarity")
+}
+
+/// Use the caller's argument syntax only in the hint, leaving paths and other messages intact.
+pub(crate) fn run_diff_with_match_hint(
+    o: &DiffCommandOptions,
+    io: &mut dyn CliIo,
+    similarity: &str,
+) -> CliResult<u8> {
     let ctx = OutputContext::new(io, &o.common);
     check_no_overwrite(
         io,
@@ -432,11 +441,15 @@ pub fn run_diff(o: &DiffCommandOptions, io: &mut dyn CliIo) -> CliResult<u8> {
         && stats.facets[FacetKind::Rekey.index()] >= matched - matched / 5
     {
         let hint = if ctx.locale == Locale::ZhCn {
-            "大多数匹配节点的 id 发生了变化。如果每次运行都会生成新的 id，可用 --match similarity 忽略 id 变化。"
+            format!(
+                "大多数匹配节点的 id 发生了变化。如果每次运行都会生成新的 id，可用 {similarity} 忽略 id 变化。"
+            )
         } else {
-            "Most matched nodes changed id. If ids are generated on each run, try --match similarity to ignore id changes."
+            format!(
+                "Most matched nodes changed id. If ids are generated on each run, try {similarity} to ignore id changes."
+            )
         };
-        ctx.notice(io, &format_warning(hint, &ctx.err_paint));
+        ctx.notice(io, &format_warning(&hint, &ctx.err_paint));
     }
     let generator = format!("kgdiff {VERSION}");
 

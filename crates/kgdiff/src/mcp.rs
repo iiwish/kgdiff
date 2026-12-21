@@ -41,7 +41,7 @@ use kgdiff_report::{MarkdownOptions, Painter, render_markdown};
 
 use crate::VERSION;
 use crate::args::{Command, STDIO, parse_command_line};
-use crate::commands::{read_and_diff, run_diff};
+use crate::commands::{read_and_diff, run_diff_with_match_hint};
 use crate::errors::{CliResult, bug_report_url, format_error};
 use crate::inputs::{MISSING_FILE_HINT, resolve_path};
 use crate::io::{CliIo, Env, FileStat, StdinError, ViewerBundle, ViewerMissing};
@@ -1017,7 +1017,7 @@ fn write_report(
     options: &crate::args::DiffCommandOptions,
     io: &mut Capture<'_>,
 ) -> CliResult<(Vec<String>, Object)> {
-    run_diff(options, io)?;
+    run_diff_with_match_hint(options, io, r#"match: "similarity""#)?;
     let output = options.html.as_deref().unwrap_or_default();
     let path = resolve_path(io, output);
     let text = format!("Wrote the report to {path}.");

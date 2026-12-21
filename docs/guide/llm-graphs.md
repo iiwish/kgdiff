@@ -12,13 +12,13 @@ over the same article. Compare the three matching strategies on it:
 | `auto` (default) | 58 changes in 42 hunks | Nodes pair up by similarity, but each pair reports its new id |
 | `similarity`     | 45 changes in 30 hunks | Ids are ignored: what remains is what the runs disagree on    |
 
+With `--match auto`, the CLI suggests `--match similarity` on stderr when at least 10 node pairs match, none by equal id, and at least 80% have a `rekey` facet. Ignore ids only if they are generated per run and carry no meaning. The strategy stays unchanged. Use `-q` to silence the hint.
+
 So when ids carry no meaning, match by similarity:
 
 ```sh
 kgdiff run-a.json run-b.json --match similarity
 ```
-
-With `--match auto`, the CLI suggests `--match similarity` on stderr when at least 10 node pairs match, none by equal id, and at least 80% have a `rekey` facet. Ignore ids only if they are generated per run and carry no meaning. The strategy stays unchanged. Use `-q` to silence the hint.
 
 ```
 kgdiff  curie-extraction run-a → run-b                     39 → 40 nodes · 55 → 59 edges
