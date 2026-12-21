@@ -6,7 +6,33 @@
 
 ## 图最大可以多大？
 
-diff 引擎能处理几十万个节点的图：在 id 完全一致的情况下，10 万个节点、30 万条关系的预算是 2 秒以内。内存占用随图的大小和变化的多少增长，图在百万三元组左右时会用到数 GB，其中 HTML 报告最耗内存。图非常大时，`--stat` 和 `--markdown` 最省资源，查看器打开时会开启“仅看变更”。各项目标见 [Architecture：budgets](../architecture.md#budgets)（英文）。
+diff 引擎能处理几十万个节点的图：在 id 完全一致的情况下，10 万个节点、30 万条关系的预算是 2 秒以内。内存占用随图的大小和变化的多少增长，图在百万三元组左右时会用到数 GB，JSON 和 HTML 输出的峰值可能接近。图非常大时，`--stat` 和 `--markdown` 最省资源，查看器打开时会开启“仅看变更”。各项目标见 [Architecture：budgets](../architecture.md#budgets)（英文）。
+
+### 本地运行一次要多久？
+
+以下数据来自 Apple M5、32 GiB、macOS 27.0.1，使用 kgdiff 0.12.8 的 release 构建和默认 `--match auto`。每格为三次独立运行的耗时（秒）和峰值 RSS（MiB）各自的中位数。计时包括读取、解析、比较和输出，不包括在浏览器中打开报告。文件缓存未清空，结果会随机器负载而变化。
+
+| 数据     | 节点            | 关系              | `--stat`     | `--json -`    | HTML          | HTML 字节数 |
+| -------- | --------------- | ----------------- | ------------ | ------------- | ------------- | ----------- |
+| HP       | 20,482 → 20,606 | 24,436 → 24,546   | 0.84 / 222.8 | 0.97 / 263.2  | 1.22 / 280.0  | 3,678,133   |
+| MONDO    | 64,817 → 64,851 | 135,891 → 135,535 | 3.04 / 885.3 | 4.29 / 1057.8 | 6.92 / 1050.2 | 8,830,239   |
+| LLM JSON | 9,750 → 10,000  | 13,750 → 14,750   | 0.98 / 123.7 | 0.79 / 192.0  | 1.94 / 202.5  | 2,485,223   |
+
+- HP · [2026-09-01](https://github.com/obophenotype/human-phenotype-ontology/releases/download/v2026-09-01/hp.obo) → [2026-12-09](https://github.com/obophenotype/human-phenotype-ontology/releases/download/v2026-12-09/hp.obo)
+- MONDO · [2026-11-03](https://github.com/monarch-initiative/mondo/releases/download/v2026-11-03/mondo.obo) → [2026-12-01](https://github.com/monarch-initiative/mondo/releases/download/v2026-12-01/mondo.obo)
+- LLM JSON 为合成数据。分别复制 `examples/datasets/llm-extraction` 的前后两张图各 250 次，按副本编号（`0:` 到 `249:`）给节点 id、标签和关系两端的 id 加前缀，合并节点和关系数组，省略 meta。
+
+两个本体均使用相邻发布版。MONDO 两版都提示 `GO:0051705` 有多个名称，测试保留原文件。将文件放在下列目录，设置 `before` 和 `after` 为对应文件名。macOS 的 `maximum resident set size` 以字节为单位。
+
+```sh
+cargo build --release -p kgdiff
+bin="$PWD/target/release/kgdiff"
+cd /tmp/kgdiff-bench
+/usr/bin/time -l "$bin" "$before" "$after" --stat >result
+/usr/bin/time -l "$bin" "$before" "$after" --json - >result
+/usr/bin/time -l "$bin" "$before" "$after" -o /tmp/kgdiff-bench/report.html >result
+wc -c report.html
+```
 
 ## 为什么一个变化被报告成合并或迁移，而不是删除加新增？
 
