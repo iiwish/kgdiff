@@ -2,16 +2,16 @@
 
 The [README](../README.md#roadmap) says where kgdiff is going in a paragraph. This page is the
 working list behind it: what the next patch release holds, what is gathered for the next
-breaking release and why each item has to wait for it, and what is not scheduled. It is kept
-with the code, and a pull request that settles an item removes it here.
+breaking release and why each item has to wait for it, and what is not scheduled. The release pull
+request includes the roadmap update alongside the version and changelog updates.
 
 Rules that decide where an item goes ([Versioning](versioning.md)): a patch release (0.12.x)
 carries fixes and additions, breaks no public API and changes no output byte; a change that
 breaks the API, or that changes what kgdiff writes for an input it already reads, waits for the
-next minor (0.13). Patch releases come on Tuesdays, and on Thursdays when a fix that users run into or an
-addition a host is waiting for is ready ([Releasing](releasing.md#day-to-day)).
+next minor (0.13). Routine patch releases ship only on Tuesdays. Security fixes ship immediately
+([Releasing](releasing.md#day-to-day)).
 
-Last reviewed 2026-12-15, after 0.12.8.
+Last reviewed 2026-12-21. The latest release is 0.12.8.
 
 ## Released
 
@@ -96,11 +96,11 @@ is implemented for 0.13. The graph and delta document versions stay at v1.
 
 Regenerate deltas whose base hashes change. Remaining items for 0.13 follow.
 
-| Item | Why it waits for 0.13 |
-| --- | --- |
-| **`DiffResult` behind accessors** (Rust). Its vectors are public and its lookups index them lazily: changing a vector after a lookup makes the next one miss (#155). Read-only accessors, as `KGraph` has. | Removes public fields |
-| **`CliIo` in Rust's idiom** (`columns() -> Option<f64>`, `now() -> String`, paths as `&str`). | Changes a public trait (marked experimental) |
-| **`entity_type` as a type field** (what LightRAG calls an entity's type). | Changes the output for JSON inputs that have such a field |
+| Item                                                                                                                                                                                                       | Why it waits for 0.13                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| **`DiffResult` behind accessors** (Rust). Its vectors are public and its lookups index them lazily: changing a vector after a lookup makes the next one miss (#155). Read-only accessors, as `KGraph` has. | Removes public fields                                     |
+| **`CliIo` in Rust's idiom** (`columns() -> Option<f64>`, `now() -> String`, paths as `&str`).                                                                                                              | Changes a public trait (marked experimental)              |
+| **`entity_type` as a type field** (what LightRAG calls an entity's type).                                                                                                                                  | Changes the output for JSON inputs that have such a field |
 
 ## Not scheduled
 

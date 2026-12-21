@@ -519,7 +519,7 @@ fn tool_failures_are_results_with_is_error() {
         ],
     );
     let expect = [
-        "relative paths resolve against /work",
+        "Relative paths resolve against /work",
         "stdin carries the protocol",
         "Missing \"after\"",
         "Unknown argument \"bogus\"",
@@ -529,6 +529,10 @@ fn tool_failures_are_results_with_is_error() {
         "\"hierarchy\" is a list of strings",
         "Missing \"output\"",
     ];
+    let missing = text(&answers[0], 0);
+    assert!(missing.contains("Use an absolute path"));
+    assert!(missing.contains("MCP server's working directory (cwd)"));
+    assert!(!missing.contains("stdin"));
     for (answer, needle) in answers.iter().zip(expect) {
         assert!(is_error(answer), "{}", json::to_string(answer));
         assert!(

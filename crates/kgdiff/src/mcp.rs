@@ -671,7 +671,7 @@ fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
             let mut text = format_error(&failure, &Painter::plain(), false, None).replace(
                 MISSING_FILE_HINT,
                 &format!(
-                    "Check the path: relative paths resolve against {}, the server's working directory.",
+                    "Check the path. Relative paths resolve against {}, the server's working directory. Use an absolute path or set the MCP server's working directory (cwd) to the directory containing your graphs.",
                     io.cwd()
                 ),
             );
