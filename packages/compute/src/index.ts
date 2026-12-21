@@ -52,6 +52,7 @@ import {
 import type * as ComputeGlue from '../wasm/compute.js';
 import type * as FormatsGlue from '../wasm/formats.js';
 import type { FormatId, ParseOptions, ParseResult } from './formats.js';
+import { stringifyGraph } from './graph-text.js';
 import {
   estimateLabelWidthSync,
   extendLayoutSync,
@@ -126,7 +127,7 @@ export type GraphSource = GraphInput | KGraph | string;
 /** JSON text as given, a `KGraph` as `graphText` writes it, else `JSON.stringify`. */
 function text(value: unknown): string {
   if (typeof value === 'string') return value;
-  return JSON.stringify(isKGraph(value) ? graphText(value) : value);
+  return stringifyGraph(isKGraph(value) ? graphText(value) : value);
 }
 
 /**
@@ -186,7 +187,11 @@ function graphOptions(graph: GraphSource): string {
 
 /** Options as JSON text; none is the empty text. */
 function optionsText(options: object | string | undefined): string {
-  return options === undefined ? '' : text(options);
+  return options === undefined
+    ? ''
+    : typeof options === 'string'
+      ? options
+      : JSON.stringify(options);
 }
 
 /** `LayoutOptions` as JSON text: `pinned` is a `Map` and becomes an object of points. */

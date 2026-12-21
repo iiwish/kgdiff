@@ -332,7 +332,7 @@ fn every_way(case: &Case, side: &str) -> Result<Vec<u8>, String> {
     let graph = graph_of(case, side)?;
     let reference = normalize(&graph, options);
     let expected = outcome(&reference);
-    let text = outcome(&normalize_json(&json::to_string(&graph), options));
+    let text = outcome(&normalize_json(&json::graph_string(&graph, false), options));
     if text != expected {
         return Err(format!("normalize_json({side}) differs from normalize"));
     }

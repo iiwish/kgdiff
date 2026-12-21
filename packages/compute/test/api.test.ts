@@ -86,3 +86,16 @@ describe.runIf(enabled)('@kgdiff/compute', () => {
     expect((options as Error).message).toMatch(/edgeIdentity/);
   });
 });
+
+it.runIf(enabled)(
+  'keeps large numeric IDs distinct and parsed exponent attributes numeric',
+  async () => {
+    await init();
+    const raw =
+      '{"nodes":[{"id":9007199254740992},{"id":9007199254740993,"attrs":{"n":1e20,"note":"\\"9007199254740993"}}],"edges":[]}';
+    const a = diffSync(raw, raw);
+    expect(a.before.nodes.size).toBe(2);
+    expect(a.before.nodes.get('9007199254740993')?.attrs.n).toBe(1e20);
+    expect(diffJSON(a.before, a.after)).toBe(diffJSON(raw, raw));
+  },
+);

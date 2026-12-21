@@ -13,7 +13,7 @@
 <summary>Modified (4)</summary>
 
 - 🟨 \~ Edited “Keys” — *+1 \~5 attributes · \~1 relation*
-- 🟨 \~ Edited “Numbers” — *\~6 attributes · \~1 relation*
+- 🟨 \~ Edited “Numbers” — *\~10 attributes · \~1 relation*
 - 🟨 \~ Updated attributes of “Arrays” — *\~2 attributes*
 - 🟨 \~ Updated attributes of “Duplicate key: the last one wins” — *\~1 attribute*
 

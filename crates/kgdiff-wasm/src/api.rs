@@ -304,9 +304,15 @@ pub fn computed_diff_json(
 
 fn diff_text(before: &str, after: &str, diff_options: &str) -> Result<kgdiff_core::DiffResult> {
     let options = resolve_options(options(diff_options, "the diff options")?.as_ref())?;
+    let graph = |text: &str, what: &str| {
+        json::Parser::new(text)
+            .big_integers_as_text(true)
+            .parse()
+            .map_err(|e| Failure::invalid_input(format!("{what} is not JSON: {e}")))
+    };
     Ok(diff(
-        &parse(before, "the before graph")?,
-        &parse(after, "the after graph")?,
+        &graph(before, "the before graph")?,
+        &graph(after, "the after graph")?,
         &options,
     )?)
 }

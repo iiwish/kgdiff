@@ -425,10 +425,14 @@ pub fn parse_graph(text: &str, options: &ParseOptions<'_>) -> Result<ParseResult
     let mut warnings = Warnings::new();
     let parsed = match format {
         FormatId::Json | FormatId::JsonLd => {
-            let data = json::parse_json_text(text)?;
+            let mut data = json::parse_json_text(text, format == FormatId::Json)?;
             // JSON-LD is RDF, also when it arrives as plain `.json`.
             if format == FormatId::JsonLd || detect::is_json_ld(&data) {
-                format = FormatId::JsonLd;
+                // Late JSON-LD detection: RDF numbers retain their datatype.
+                if format == FormatId::Json {
+                    data = json::parse_json_text(text, false)?;
+                    format = FormatId::JsonLd;
+                }
                 let document = jsonld::read_json_ld(
                     &data,
                     options.base_iri.as_deref(),

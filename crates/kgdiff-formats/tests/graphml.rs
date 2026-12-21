@@ -462,3 +462,24 @@ fn ignored_fields_are_reported_as_graphml() {
         "Ignored GraphML fields that are not part of the graph: x (1)."
     );
 }
+
+#[test]
+fn unsafe_integer_ids_ends_and_attributes_match_graphml() {
+    let data = parse(
+        r#"{"nodes":[{"id":9007199254740992,"n":-9007199254740993},{"id":9007199254740993}],"links":[
+        {"id":9007199254740992,"source":0,"target":9007199254740993},
+        {"id":9007199254740993,"source":{"id":9007199254740993},"target":9007199254740992}]}"#,
+        FormatId::Json,
+    );
+    let xml = graphml(
+        r#"<graphml><key id="n" for="node" attr.name="n" attr.type="long"/>
+        <graph edgedefault="directed"><node id="9007199254740992"><data key="n">-9007199254740993</data></node>
+        <node id="9007199254740993"/>
+        <edge id="9007199254740992" source="9007199254740992" target="9007199254740993"/>
+        <edge id="9007199254740993" source="9007199254740993" target="9007199254740992"/>
+        </graph></graphml>"#,
+    );
+    assert_eq!(hash(&data), hash(&xml));
+    assert_eq!(data.graph, xml.graph);
+    assert!(data.warnings.is_empty());
+}

@@ -101,6 +101,7 @@ pub struct Parser<'a> {
     bytes: &'a [u8],
     at: usize,
     max_depth: usize,
+    big_integers_as_text: bool,
     /// Recently read short strings without escapes, by a hash of their text.
     recent: Vec<Option<JsStr>>,
 }
@@ -129,6 +130,7 @@ impl<'a> Parser<'a> {
             bytes: text.as_bytes(),
             at: 0,
             max_depth: DEFAULT_MAX_DEPTH,
+            big_integers_as_text: false,
             recent: vec![None; RECENT],
         }
     }
@@ -137,6 +139,14 @@ impl<'a> Parser<'a> {
     #[must_use]
     pub fn max_depth(mut self, max_depth: usize) -> Parser<'a> {
         self.max_depth = max_depth;
+        self
+    }
+
+    /// Preserve integer literals outside JavaScript's safe range as strings (RFC 0004).
+    /// Fractions and exponent notation always use the usual double conversion.
+    #[must_use]
+    pub fn big_integers_as_text(mut self, enabled: bool) -> Self {
+        self.big_integers_as_text = enabled;
         self
     }
 
@@ -477,6 +487,7 @@ impl<'a> Parser<'a> {
             Some(b'1'..=b'9') => at += digits(self, at),
             _ => return self.expected("a value"),
         }
+        let integer_end = at;
         if self.bytes.get(at) == Some(&b'.') && digits(self, at + 1) > 0 {
             at += 1 + digits(self, at + 1);
         }
@@ -491,6 +502,11 @@ impl<'a> Parser<'a> {
         // A JSON number is a decimal literal Rust's correctly rounded conversion reads (overflow
         // gives ±∞, as JSON.parse).
         let x = self.text[start..at].parse::<f64>().unwrap_or(f64::NAN);
+        // Both ±(2^53 - 1) and ±2^53 are exactly representable, so rounding
+        // cannot move an integer across this boundary.
+        if self.big_integers_as_text && at == integer_end && x.abs() > 9_007_199_254_740_991.0 {
+            return Ok(Value::from(&self.text[start..at]));
+        }
         Ok(Value::Number(x))
     }
 }
@@ -515,14 +531,22 @@ pub fn line_and_column(text: &str, offset: usize) -> (usize, usize) {
 /// `JSON.stringify(value)`.
 pub fn to_string(value: &Value) -> String {
     let mut out = String::new();
-    write_value(&mut out, value, None, 0);
+    write_value(&mut out, value, None, 0, false);
     out
 }
 
 /// `JSON.stringify(value, null, 2)`.
 pub fn to_string_pretty(value: &Value) -> String {
     let mut out = String::new();
-    write_value(&mut out, value, Some(2), 0);
+    write_value(&mut out, value, Some(2), 0, false);
+    out
+}
+
+/// Serialize a graph for another graph reader. JS writes doubles such as 1e20
+/// as digits alone, which would be read back as an unsafe integer string.
+pub fn graph_string(value: &Value, pretty: bool) -> String {
+    let mut out = String::new();
+    write_value(&mut out, value, pretty.then_some(2), 0, true);
     out
 }
 
@@ -574,12 +598,17 @@ fn newline(out: &mut String, indent: Option<usize>, level: usize) {
     }
 }
 
-fn write_value(out: &mut String, value: &Value, indent: Option<usize>, level: usize) {
+fn write_value(out: &mut String, value: &Value, indent: Option<usize>, level: usize, graph: bool) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(true) => out.push_str("true"),
         Value::Bool(false) => out.push_str("false"),
-        Value::Number(x) => push_json_number(out, *x),
+        Value::Number(x) => {
+            push_json_number(out, *x);
+            if graph && (9_007_199_254_740_992.0..1e21).contains(&x.abs()) {
+                out.push_str(".0");
+            }
+        }
         Value::String(s) => push_string(out, s),
         Value::Array(items) => {
             if items.is_empty() {
@@ -592,7 +621,7 @@ fn write_value(out: &mut String, value: &Value, indent: Option<usize>, level: us
                     out.push(',');
                 }
                 newline(out, indent, level + 1);
-                write_value(out, item, indent, level + 1);
+                write_value(out, item, indent, level + 1, graph);
             }
             newline(out, indent, level);
             out.push(']');
@@ -613,7 +642,7 @@ fn write_value(out: &mut String, value: &Value, indent: Option<usize>, level: us
                 if indent.is_some() {
                     out.push(' ');
                 }
-                write_value(out, item, indent, level + 1);
+                write_value(out, item, indent, level + 1, graph);
             }
             newline(out, indent, level);
             out.push('}');
@@ -627,6 +656,19 @@ mod tests {
 
     fn roundtrip(text: &str) -> Result<String, ErrorKind> {
         parse(text).map(|v| to_string(&v)).map_err(|e| e.kind)
+    }
+
+    #[test]
+    fn graph_integers_keep_their_digits() {
+        let text = "[9007199254740991,9007199254740992,9007199254740993,-9007199254740993,9007199254740993.0,9007199254740993e0]";
+        let value = Parser::new(text)
+            .big_integers_as_text(true)
+            .parse()
+            .unwrap();
+        assert_eq!(
+            to_string(&value),
+            r#"[9007199254740991,"9007199254740992","9007199254740993","-9007199254740993",9007199254740992,9007199254740992]"#
+        );
     }
 
     #[test]

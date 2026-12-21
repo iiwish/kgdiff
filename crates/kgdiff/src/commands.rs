@@ -866,7 +866,8 @@ pub fn run_apply(o: &ApplyCommandOptions, io: &mut dyn CliIo) -> CliResult<u8> {
         }
     }
     let source = (o.output != STDIO).then(|| paths::basename(&o.output));
-    let text = json_text(&graph_output_json(&result, source), o.pretty);
+    let mut text = json::graph_string(&graph_output_json(&result, source), o.pretty);
+    text.push('\n');
     if o.output == STDIO {
         ctx.stdout(io, &text);
     } else {

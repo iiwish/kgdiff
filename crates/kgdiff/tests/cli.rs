@@ -1900,3 +1900,15 @@ fn generated_id_hint_requires_ten_pairs_and_no_equal_ids() {
         );
     }
 }
+
+#[test]
+fn adjacent_unsafe_integer_ids_are_distinct() {
+    let graph = r#"{"nodes":[{"id":9007199254740992},{"id":9007199254740993}],"edges":[]}"#;
+    let r = run(
+        &["a.json", "b.json"],
+        &[("a.json", graph), ("b.json", graph)],
+    );
+    assert_eq!(r.code, 0);
+    assert_eq!(r.stderr, "");
+    assert!(r.stdout.contains("2 nodes"), "{}", r.stdout);
+}

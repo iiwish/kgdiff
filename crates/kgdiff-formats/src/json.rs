@@ -66,7 +66,7 @@ pub fn parse_deep_json(text: &str) -> Result<Value, JsonTextError> {
         Err(error) => {
             let deep_or_lone = !matches!(error.kind, json::ErrorKind::Expected(_));
             match validate(text) {
-                Validation::Valid if deep_or_lone => parse_shallow(text),
+                Validation::Valid if deep_or_lone => parse_shallow(text, false),
                 Validation::Lone { at, escape } => Err(JsonTextError::LoneSurrogate {
                     offset: js::utf16_len(&text[..at]),
                     reason: lone_reason(&escape),
@@ -84,9 +84,13 @@ pub fn parse_deep_json(text: &str) -> Result<Value, JsonTextError> {
 /// `parseJsonText`: `JSON.parse` after a byte order mark, with line and column in the
 /// `invalid-input` error, worded as kgdiff's locator words it; a lone surrogate escape is an
 /// error too (RFC 0002, D-2).
-pub fn parse_json_text(text: &str) -> Result<Value, KgdiffError> {
+pub fn parse_json_text(text: &str, big: bool) -> Result<Value, KgdiffError> {
     let source = strip_bom(text);
-    let error = match json::Parser::new(source).max_depth(MAX_NESTING).parse() {
+    let error = match json::Parser::new(source)
+        .big_integers_as_text(big)
+        .max_depth(MAX_NESTING)
+        .parse()
+    {
         Ok(value) => return Ok(value),
         Err(error) => error,
     };
@@ -99,7 +103,7 @@ pub fn parse_json_text(text: &str) -> Result<Value, KgdiffError> {
         json::ErrorKind::TooDeep(_) => match validate(source) {
             // `JSON.parse` reads any depth: values this deep fail where they are read.
             Validation::Valid => {
-                return parse_shallow(source).map_err(|_| invalid_input("Invalid JSON."));
+                return parse_shallow(source, big).map_err(|_| invalid_input("Invalid JSON."));
             }
             Validation::Lone { at, escape } => (js::utf16_len(&source[..at]), lone_reason(&escape)),
             Validation::Invalid => (
@@ -323,7 +327,7 @@ fn string(
 
 /// Parses valid JSON deeper than the reader's limit: containers below [`KEPT_NESTING`] become
 /// `[]` (nothing reads that deep without failing first).
-fn parse_shallow(text: &str) -> Result<Value, JsonTextError> {
+fn parse_shallow(text: &str, big: bool) -> Result<Value, JsonTextError> {
     let b = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut depth = 0usize;
@@ -379,6 +383,7 @@ fn parse_shallow(text: &str) -> Result<Value, JsonTextError> {
     }
     out.push_str(&text[last..]);
     json::Parser::new(&out)
+        .big_integers_as_text(big)
         .max_depth(KEPT_NESTING + 1)
         .parse()
         .map_err(|e| JsonTextError::Syntax {
@@ -1464,7 +1469,7 @@ mod tests {
     use super::*;
 
     fn error(text: &str) -> String {
-        parse_json_text(text).unwrap_err().message
+        parse_json_text(text, true).unwrap_err().message
     }
 
     #[test]
@@ -1500,7 +1505,7 @@ mod tests {
                 }
             )
         };
-        assert!(parse_json_text(&nested(20_000, true)).is_ok());
+        assert!(parse_json_text(&nested(20_000, true), true).is_ok());
         assert_eq!(
             error(&nested(20_000, false)),
             "Invalid JSON on line 1, column 1030: nested deeper than 1000 levels."
