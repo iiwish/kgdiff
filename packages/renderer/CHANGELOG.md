@@ -1,5 +1,12 @@
 # @kgdiff/renderer
 
+## 0.12.9
+
+### Patch Changes
+
+- @kgdiff/core@0.12.9
+  - @kgdiff/scene@0.12.9
+
 ## 0.12.8
 
 ### Patch Changes
