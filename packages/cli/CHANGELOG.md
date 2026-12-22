@@ -1,5 +1,11 @@
 # @kgdiff/cli
 
+## 0.12.9
+
+### Patch Changes
+
+- 81389c0: Suggest `--match similarity` on stderr when automatic matching finds widespread node id changes, and explain generated ids in the MCP matching options.
+
 ## 0.12.8
 
 ### Patch Changes
