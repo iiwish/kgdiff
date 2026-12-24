@@ -25,6 +25,7 @@ import {
   initialLocale,
   initialTheme,
   localizedHref,
+  nextLocale,
   type SiteTheme,
   storeLocale,
   storeTheme,
@@ -267,7 +268,7 @@ function updateToggles(): void {
   if (lang) {
     lang.textContent = t.langLabel;
     lang.setAttribute('aria-label', t.langSwitch);
-    lang.lang = state.locale === 'en' ? 'zh-CN' : 'en';
+    lang.lang = nextLocale(state.locale);
   }
   const theme = document.querySelector<HTMLButtonElement>('[data-action="theme"]');
   theme?.setAttribute('aria-label', state.theme === 'dark' ? t.themeLight : t.themeDark);
@@ -325,7 +326,7 @@ function setTheme(theme: SiteTheme): void {
 document.addEventListener('click', (event) => {
   const button = (event.target as Element | null)?.closest<HTMLElement>('[data-action]');
   if (!button) return;
-  if (button.dataset.action === 'locale') setLocale(state.locale === 'en' ? 'zh-CN' : 'en');
+  if (button.dataset.action === 'locale') setLocale(nextLocale(state.locale));
   else if (button.dataset.action === 'theme') setTheme(state.theme === 'dark' ? 'light' : 'dark');
 });
 
