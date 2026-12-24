@@ -34,6 +34,17 @@ export function parseLocale(value: string | null | undefined): Locale | null {
   return null;
 }
 
+/** The language the toggle switches to. One entry per language, in a ring: en → zh-CN → en. */
+const NEXT_LOCALE: Readonly<Record<Locale, Locale>> = { en: 'zh-CN', 'zh-CN': 'en' };
+
+export function nextLocale(locale: Locale): Locale {
+  return NEXT_LOCALE[locale];
+}
+
+export function isLocale(value: string | null): value is Locale {
+  return value !== null && Object.hasOwn(NEXT_LOCALE, value);
+}
+
 /** The language the browser asks for (Chinese → `zh-CN`, anything else → `en`). */
 export function browserLocale(): Locale {
   return /^zh/i.test(navigator.language || '') ? 'zh-CN' : 'en';

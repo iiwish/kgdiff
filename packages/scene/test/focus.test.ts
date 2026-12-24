@@ -210,6 +210,7 @@ describe('computeFocus', () => {
     const labels = computeFocus(scene, { hunk: h, hops: 0 }).collapsed.map((g) => g.label);
     expect(labels.some((l) => l.endsWith(' hidden'))).toBe(true);
     expect(pillLabel(3, false, 'zh-CN')).toBe('+3 个隐藏节点');
+    expect(pillLabel(12_345, true, 'zh-CN')).toBe('+12,345 个未变节点');
   });
 
   it('places a pill with only out-of-layout members just outside its node', () => {

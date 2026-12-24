@@ -48,6 +48,13 @@ function adjacency(scene: Scene): Adjacency {
 
 const numberFormats = new Map<Locale, Intl.NumberFormat>();
 
+const PILL_WORDS: Readonly<
+  Record<Locale, { readonly unchanged: string; readonly hidden: string }>
+> = {
+  en: { unchanged: 'unchanged', hidden: 'hidden' },
+  'zh-CN': { unchanged: '个未变节点', hidden: '个隐藏节点' },
+};
+
 /** “+38 unchanged” / “+38 个未变节点”; “hidden” when the pill also hides changed nodes. */
 export function pillLabel(count: number, unchangedOnly: boolean, locale: Locale): string {
   let nf = numberFormats.get(locale);
@@ -55,9 +62,8 @@ export function pillLabel(count: number, unchangedOnly: boolean, locale: Locale)
     nf = new Intl.NumberFormat(locale);
     numberFormats.set(locale, nf);
   }
-  const n = nf.format(count);
-  if (locale === 'zh-CN') return unchangedOnly ? `+${n} 个未变节点` : `+${n} 个隐藏节点`;
-  return unchangedOnly ? `+${n} unchanged` : `+${n} hidden`;
+  const words = PILL_WORDS[locale] ?? PILL_WORDS.en;
+  return `+${nf.format(count)} ${unchangedOnly ? words.unchanged : words.hidden}`;
 }
 
 /** World-unit distance of a pill that has no in-scene member from its node's boundary. */

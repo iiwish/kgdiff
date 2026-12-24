@@ -33,8 +33,10 @@ import {
   applyTheme,
   initialLocale,
   initialTheme,
+  isLocale,
   langParam,
   localizedHref,
+  nextLocale,
   type SiteTheme,
   storeLocale,
   storeTheme,
@@ -853,7 +855,7 @@ form.addEventListener('change', (e) => {
   if (target.name === 'strategy' && isStrategy(target.value)) {
     byId('strategy-help').textContent = t().strategy[target.value];
     byId<HTMLInputElement>('threshold').disabled = target.value === 'id';
-  } else if (target.name === 'locale' && (target.value === 'en' || target.value === 'zh-CN')) {
+  } else if (target.name === 'locale' && isLocale(target.value)) {
     setLocale(target.value);
   } else if (target.name === 'theme' && (target.value === 'dark' || target.value === 'light')) {
     setTheme(target.value);
@@ -879,7 +881,7 @@ function updateToggles(): void {
   if (lang) {
     lang.textContent = t().langLabel;
     lang.setAttribute('aria-label', t().langSwitch);
-    lang.lang = state.locale === 'en' ? 'zh-CN' : 'en';
+    lang.lang = nextLocale(state.locale);
   }
   document
     .querySelector('[data-action="theme"]')
@@ -927,7 +929,7 @@ function setTheme(theme: SiteTheme): void {
 document.addEventListener('click', (event) => {
   const button = (event.target as Element | null)?.closest<HTMLElement>('[data-action]');
   if (!button) return;
-  if (button.dataset.action === 'locale') setLocale(state.locale === 'en' ? 'zh-CN' : 'en');
+  if (button.dataset.action === 'locale') setLocale(nextLocale(state.locale));
   else if (button.dataset.action === 'theme') setTheme(state.theme === 'dark' ? 'light' : 'dark');
 });
 
@@ -936,7 +938,7 @@ new MutationObserver(() => {
   const theme = viewer.getAttribute('theme');
   if ((theme === 'dark' || theme === 'light') && theme !== state.theme) setTheme(theme);
   const locale = viewer.getAttribute('locale');
-  if ((locale === 'en' || locale === 'zh-CN') && locale !== state.locale) setLocale(locale);
+  if (isLocale(locale) && locale !== state.locale) setLocale(locale);
 }).observe(viewer, { attributes: true, attributeFilter: ['theme', 'locale'] });
 
 // ── Start ──────────────────────────────────────────────────────────────────
