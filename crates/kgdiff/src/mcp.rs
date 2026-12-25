@@ -509,7 +509,7 @@ fn tool_definition(tool: Tool) -> Value {
              and the delta ops it is made of. All supplied filters (kind, phase, node) apply \
              together before paging. Use it to read a diff that the Markdown of \
              diff_graphs cuts short: start at offset 0 and pass next_offset until it is null. \
-             Every call computes the diff again, so the inputs must not change between pages. \
+             This session may briefly reuse a cached diff. Keep inputs unchanged between pages. \
              Reads the two graphs and writes nothing.",
             true,
         ),

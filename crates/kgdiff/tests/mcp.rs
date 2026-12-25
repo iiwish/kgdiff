@@ -1476,8 +1476,9 @@ fn cache_invalidates_equal_length_rewrites_and_respects_a_lower_limit() {
     let files = io().file("a.json", BEFORE).file("b.json", BEFORE);
     let (answers, reads) = tracked(files, &vec![comparison("b.json"); 4], |n, mem| {
         if n == 1 {
-            let path = mem.cwd().join("b.json");
-            mem.write_file(&path, BEFORE.replace("Ada", "Eva").as_bytes())
+            // MemoryIo keys are strings. PathBuf::join keeps the leading / of /work on Windows.
+            let path = kgdiff::inputs::resolve_path(mem, "b.json").unwrap();
+            mem.write_file(Path::new(&path), BEFORE.replace("Ada", "Eva").as_bytes())
                 .unwrap();
         } else if n == 3 {
             mem.env.insert("KGDIFF_MAX_INPUT".into(), "1".into());
