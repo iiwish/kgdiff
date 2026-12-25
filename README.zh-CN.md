@@ -292,9 +292,9 @@ kgdiff 不对 OWL 公理做推理：需要公理级审阅时，可以和 `robot 
 
 1.0 之后，补丁版本只修复，次版本只新增，主版本才能破坏。实验性接口是为嵌入宿主设计的，继续保持实验性，等宿主用过再说（[RFC 0002](docs/rfcs/0002-rust-compute-core.md#kgdiff-10)、[版本约定](docs/zh/versioning.md#实验性-api)）。
 
-**接下来做什么。** kgdiff 会在 0.x 上停留相当长一段时间，就在 0.x 里持续改进；下面的事都不用等 1.0。补丁版本每周二发；周四只在攒了影响使用的修复、或有宿主在等的新增时才发；安全修复随时发。带破坏性变更的次版本间隔不短于约六到八周，每次附迁移指南。按版本的计划如下，先后可能随第一个宿主的需要调整：
+**接下来做什么。** kgdiff 会在 0.x 上停留相当长一段时间，就在 0.x 里持续改进；下面的事都不用等 1.0。常规补丁版本仅在周二发布，安全修复立即发布。带破坏性变更的次版本间隔不短于约六到八周，每次附迁移指南。按版本的计划如下，先后可能随第一个宿主的需要调整：
 
-- **0.12.x**：[0.12.8](https://github.com/iiwish/kgdiff/releases/tag/v0.12.8) 支持筛选 MCP 变更列表，也允许多个输出共用空设备。后续工作包括[讨论 MCP 客户端根目录的支持范围](https://github.com/iiwish/kgdiff/issues/13)、扩展 KGCL 导出测试，以及用 yEd 和 Gephi 生成 GraphML、GEXF 测试样本。
+- **0.12.x**：[0.12.9](https://github.com/iiwish/kgdiff/releases/tag/v0.12.9) 在自动匹配发现大量节点 ID 变化时，会提示尝试 `--match similarity`。后续工作包括[讨论 MCP 客户端根目录的支持范围](https://github.com/iiwish/kgdiff/issues/13)、扩展 KGCL 导出测试，以及用 yEd 和 Gephi 生成 GraphML、GEXF 测试样本。
 - **0.13**，可以破坏：图里关于方向、超大数字 id 和边的身份该存什么 · `kgdiff` crate 的嵌入接口（`CliIo`）改成 Rust 的写法，`DiffResult` 改为只读访问。
 - **再往后，不定先后：** 体积和速度 · Python API 与 Jupyter（[#14](https://github.com/iiwish/kgdiff/issues/14)）· 导出 RDF Patch · Cytoscape.js 与 Sigma.js 适配器 · 三方合并与冲突可视化 · 面向超大图的 Web Worker 流水线和 WebGL 渲染器 · 单图的朴素视图和布局里的分组（[RFC 0003](docs/rfcs/0003-embedding-hosts.md) 第 4c、4d 部分），等有宿主需要时再做。
 

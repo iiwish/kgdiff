@@ -54,6 +54,7 @@
         "target": "赤壁",
         "predicate": "参战",
         "attrs": {
+          "undirected": true,
           "weight": 0.5
         }
       },
@@ -62,24 +63,32 @@
         "target": "孙权",
         "predicate": "结盟",
         "attrs": {
-          "since": 208
+          "since": 208,
+          "undirected": true
         }
       },
       {
         "source": "周瑜",
         "target": "赤壁",
-        "predicate": "指挥"
+        "predicate": "指挥",
+        "attrs": {
+          "undirected": true
+        }
       },
       {
         "source": "周瑜",
         "target": "孙权",
-        "predicate": "效力"
+        "predicate": "效力",
+        "attrs": {
+          "undirected": true
+        }
       },
       {
         "source": "曹操",
         "target": "赤壁",
         "predicate": "参战",
         "attrs": {
+          "undirected": true,
           "weight": 1
         }
       }

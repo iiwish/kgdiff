@@ -11,6 +11,7 @@ use crate::canonical::{
 };
 use crate::classify::{RestructureIndex, attr_changes, moved_key};
 use crate::js::{self, JsStr, KeySorted, Lookup, Value};
+use crate::matching::StringSet;
 use crate::model::{
     Cause, ChangeStatus, EdgeFacet, EdgeIdentity, End, GraphIssueCode, KGEdge, KGraph, UnionEdge,
     UnionId,
@@ -19,10 +20,19 @@ use crate::pipeline::Ctx;
 use crate::text::predicate_label;
 
 /// What distinguishes parallel copies of one triple.
-fn parallel_content(edge: &KGEdge) -> String {
+fn parallel_content(edge: &KGEdge, ignore: Option<&StringSet>) -> String {
+    let attrs = match ignore {
+        None => edge.attrs.clone(),
+        Some(keys) => edge
+            .attrs
+            .iter()
+            .filter(|(k, _)| !keys.contains_key(*k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    };
     canonical_json(&Value::Array(vec![
         Value::from(&edge.label),
-        Value::Object(edge.attrs.clone()),
+        Value::Object(attrs),
     ]))
 }
 
@@ -318,30 +328,38 @@ pub(crate) fn classify_edges(ctx: &Ctx<'_>, index: &RestructureIndex) -> Vec<Uni
                 continue;
             };
             after_copies.sort_by(|x, y| x.key.cmp(&y.key));
-            // Identical content first, so an unchanged copy is never reported as modified; then
-            // the rest in key order.
-            let mut by_content: IndexMap<String, Vec<usize>> = IndexMap::default();
-            for (i, a) in after_copies.iter().enumerate() {
-                by_content.entry(parallel_content(a)).or_default().push(i);
-            }
-            let mut used = vec![false; after_copies.len()];
-            let mut left: Vec<Mapped> = Vec::new();
+            // Reserve exact matches first so the delta never rewrites an unchanged copy.
+            // Then use the same projection as attr_changes. In both passes pop the
+            // smallest available key, leaving the remaining copies in stable key order.
             before_copies.sort_by(|x, y| x.key.cmp(&y.key));
-            for m in before_copies {
-                let same = by_content
-                    .get_mut(&parallel_content(&m.edge))
-                    .and_then(Vec::pop);
-                match same {
-                    None => left.push(m),
-                    Some(i) => {
-                        used[i] = true;
-                        let a = after_copies[i].clone();
-                        p.pair(&m, &a, false, None);
+            let mut used = vec![false; after_copies.len()];
+            for ignore in [None, Some(&ctx.ignore_attrs)] {
+                if before_copies.is_empty() || ignore.is_some_and(StringSet::is_empty) {
+                    break;
+                }
+                let mut by_content: IndexMap<String, Vec<usize>> = IndexMap::default();
+                for (i, a) in after_copies.iter().enumerate().rev() {
+                    if !used[i] {
+                        by_content
+                            .entry(parallel_content(a, ignore))
+                            .or_default()
+                            .push(i);
                     }
                 }
+                before_copies.retain(|m| {
+                    let Some(i) = by_content
+                        .get_mut(&parallel_content(&m.edge, ignore))
+                        .and_then(Vec::pop)
+                    else {
+                        return true;
+                    };
+                    used[i] = true;
+                    p.pair(m, &after_copies[i], false, None);
+                    false
+                });
             }
             let mut cursor = 0;
-            for m in left {
+            for m in before_copies {
                 while cursor < after_copies.len() && used[cursor] {
                     cursor += 1;
                 }

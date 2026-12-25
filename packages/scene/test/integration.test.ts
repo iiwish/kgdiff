@@ -169,3 +169,50 @@ describe('real pipeline: diff → layoutDiff → buildScene → resolve', () => 
     expect(one.width).toBeGreaterThanOrEqual(160);
   });
 });
+
+it('resolves each direction in overlays, side views and replay, independent of zoom', async () => {
+  const nodes = [{ id: 'a' }, { id: 'b' }];
+  const edge = { source: 'a', target: 'b' };
+  const directed = { nodes, edges: [edge] };
+  const undirected = { nodes, edges: [{ ...edge, attrs: { undirected: true } }] };
+  for (const backwards of [false, true]) {
+    const change = await diff(backwards ? undirected : directed, backwards ? directed : undirected);
+    expect(change.edges[0]?.status).toBe('modified');
+    const s = buildScene(change, await layoutDiff(change));
+    const r = createVisualResolver(s);
+    const frame = r.resolve(createViewState());
+    for (const [layer, t, expected] of [
+      ['before', 0, !backwards],
+      ['union', 0, backwards],
+      ['after', 0, backwards],
+      ['replay', 0, !backwards],
+      ['replay', s.timeline.duration, backwards],
+    ] as const) {
+      const e = r.resolve(createViewState({ layer, t }), frame).edges[0]!;
+      expect(e.visible).toBe(true);
+      for (const zoom of [0.2, 1, 4]) expect(e.arrow && zoom >= e.arrowMinZoom).toBe(expected);
+    }
+  }
+});
+
+it('keeps an undirected retarget ghost arrowless while the new edge is directed', async () => {
+  const nodes = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const change = await diff(
+    { nodes, edges: [{ id: 'e', source: 'a', target: 'b', attrs: { undirected: true } }] },
+    { nodes, edges: [{ id: 'e', source: 'a', target: 'c' }] },
+    { edgeIdentity: 'id' },
+  );
+  const s = buildScene(change, await layoutDiff(change));
+  const r = createVisualResolver(s);
+  const union = r.resolve(createViewState());
+  expect(union.edges[0]?.arrow).toBe(true);
+  expect(union.glyphs.find((g) => g.kind === 'edge-ghost')?.arrow).toBe(false);
+  for (let step = 0; step <= 10; step++) {
+    const frame = r.resolve(
+      createViewState({ layer: 'replay', t: (s.timeline.duration * step) / 10 }),
+      union,
+    );
+    for (const glyph of frame.glyphs)
+      if (glyph.kind === 'edge-ghost') expect(glyph.arrow).toBe(false);
+  }
+});

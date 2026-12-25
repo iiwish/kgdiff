@@ -223,7 +223,7 @@ fn check_layout(diff: &DiffResult, layout: &LayoutResult) -> Result<()> {
         }
     }
     if layout.scope == LayoutScope::All {
-        for node in &diff.nodes {
+        for node in diff.nodes() {
             if !layout.positions.contains_key(node.id.as_str()) {
                 return fail(
                     &node.id,

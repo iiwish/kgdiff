@@ -694,7 +694,7 @@ pub fn quality(diff: &DiffResult, layout: &LayoutResult, font_size: f64) -> Qual
         };
         lengths.push(distance(*ps, *pt));
     };
-    for e in &diff.edges {
+    for e in diff.edges() {
         add_edge(&e.source, &e.target);
         add_edge(
             e.source_before.as_ref().unwrap_or(&e.source),
@@ -723,7 +723,7 @@ pub fn quality(diff: &DiffResult, layout: &LayoutResult, font_size: f64) -> Qual
     overlapping_pairs(&comps, |_, _, _| component_overlaps += 1);
 
     let mut partner_ratios = Vec::new();
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         for facet in &node.facets {
             let partner = match facet {
                 NodeFacet::MergedInto { target, .. } => target,

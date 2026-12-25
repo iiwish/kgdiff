@@ -5,7 +5,7 @@
  * `@kgdiff/compute` re-exports these declarations: both packages have the same types and the same
  * `FORMAT_EXTENSIONS` object.
  */
-import type { GraphInput } from './types.js';
+import type { EdgeIdentity, GraphInput } from './types.js';
 
 export type FormatId =
   /** kgdiff native JSON and the common JSON graph shapes (auto-detected). */
@@ -55,6 +55,8 @@ export type ParseWarningCode =
   | 'json-index-ids'
   /** JSON: element fields that are not part of the graph (rendering state, shape types…) were dropped. */
   | 'json-ignored-fields'
+  /** A field disagreed with the direction declared by the format. */
+  | 'edge-direction-conflict'
   /** JSON: numbers beyond the range of a double (`1e400`) were kept as `"Infinity"` / `"-Infinity"`. */
   | 'json-non-finite'
   /** JSON-LD: keys that expand to no IRI (no `@context` term, no `@vocab`) were dropped. */
@@ -194,6 +196,8 @@ export interface ParseResult {
   readonly format: FormatId;
   /** Detected JSON dialect (json format only). */
   readonly dialect?: JsonDialect;
+  /** Edge identity declared by a marked graph document. */
+  readonly edgeIdentity?: EdgeIdentity;
   /** Prefix map (declared + well-known) for compact display of IRIs. */
   readonly prefixes: Readonly<Record<string, string>>;
   /**

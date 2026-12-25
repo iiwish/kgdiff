@@ -2,19 +2,22 @@
 
 The [README](../README.md#roadmap) says where kgdiff is going in a paragraph. This page is the
 working list behind it: what the next patch release holds, what is gathered for the next
-breaking release and why each item has to wait for it, and what is not scheduled. It is kept
-with the code, and a pull request that settles an item removes it here.
+breaking release and why each item has to wait for it, and what is not scheduled. The release pull
+request includes the roadmap update alongside the version and changelog updates.
 
 Rules that decide where an item goes ([Versioning](versioning.md)): a patch release (0.12.x)
 carries fixes and additions, breaks no public API and changes no output byte; a change that
 breaks the API, or that changes what kgdiff writes for an input it already reads, waits for the
-next minor (0.13). Patch releases come on Tuesdays, and on Thursdays when a fix that users run into or an
-addition a host is waiting for is ready ([Releasing](releasing.md#day-to-day)).
+next minor (0.13). Routine patch releases ship only on Tuesdays. Security fixes ship immediately
+([Releasing](releasing.md#day-to-day)).
 
-Last reviewed 2026-12-15, after 0.12.8.
+Last reviewed 2026-12-25. The latest release is 0.12.9.
 
 ## Released
 
+- **[0.12.9](https://github.com/iiwish/kgdiff/releases/tag/v0.12.9)** (2026-12-22)
+  suggests `--match similarity` when automatic matching finds widespread node ID
+  changes. The MCP matching options explain how to handle generated IDs.
 - **[0.12.8](https://github.com/iiwish/kgdiff/releases/tag/v0.12.8)** (2026-12-15):
   `kgdiff mcp` filters `list_changes` by `kind`, `phase` and exact `node` ID before
   pagination. Several outputs can share `/dev/null` or Windows `NUL`; other files and
@@ -86,19 +89,21 @@ Last reviewed 2026-12-15, after 0.12.8.
 ## 0.13, the next breaking release
 
 Not before the end of December 2026: a breaking release comes no more often than about every
-six to eight weeks, and 0.12.0 was 2026-11-13. Three of these are about what a graph holds
-(direction, ids, edge identity) and are designed together, before any of them is written, in
-[RFC 0004](rfcs/0004-what-a-graph-holds.md) (accepted, not started).
+six to eight weeks, and 0.12.0 was 2026-11-13. [RFC 0004](rfcs/0004-what-a-graph-holds.md)
+is implemented for 0.13. The graph and delta document versions stay at v1.
 
-| Item                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Why it waits for 0.13                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| **Direction is part of an edge.** GraphML and GEXF use an edge's direction only to order its ends and then drop it, so an edge that becomes undirected, or `mutual`, compares as unchanged when its ends were written in order, and as a removed and an added edge when they were not. Node-link JSON's `directed: false` is not read at all (under `links` or, as NetworkX 3.7 writes by default, `edges`), and its undirected edges keep their ends as written, unlike GraphML's. graphology's undirected edges carry an `undirected` attribute, but the graph's `options.type` is not read. Decided in RFC 0004: an `undirected: true` attribute in every format, with the ends in order. | Changes the graph, and so the hash, of every undirected input                   |
-| **Whole numbers as ids beyond 2^53.** JSON ids `9007199254740992` and `…993` are one double and become one node (reported as a duplicate declaration); edge ids, numeric ends and attribute values lose their digits the same way. Decided in RFC 0004: keep their digits, as text.                                                                                                                                                                                                                                                                                                                                                                                                          | Refusing breaks inputs that are read today; keeping digits changes their output |
-| **A graph file says how its edges are identified.** A graph written with edges identified by id and read back with the default loses the parallel edges that differ only in their id (with a warning): `kgdiff.graph` does not record the identity. Decided in RFC 0004: an optional `edgeIdentity` member.                                                                                                                                                                                                                                                                                                                                                                                  | A member of the graph document; may turn out to be an addition                  |
-| **`DiffResult` behind accessors** (Rust). Its vectors are public and its lookups index them lazily: changing a vector after a lookup makes the next one miss (#155). Read-only accessors, as `KGraph` has.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Removes public fields                                                           |
-| **`CliIo` in Rust's idiom** (`columns() -> Option<f64>`, `now() -> String`, paths as `&str`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Changes a public trait (marked experimental)                                    |
-| **`entity_type` as a type field** (what LightRAG calls an entity's type).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Changes the output for JSON inputs that have such a field                       |
-| **Parallel edges under `--ignore-attr`.** Copies of an edge that differ only in an ignored attribute are not paired first as identical, because the comparison includes the ignored attributes: two copies whose ignored attribute is swapped are reported as two modified edges. The delta is right and applies.                                                                                                                                                                                                                                                                                                                                                                            | Changes the diff reported for such inputs                                       |
+- [x] Keep direction across GraphML, GEXF and JSON. Order undirected endpoints and hide their arrows.
+- [x] Preserve unsafe integer literals as text in graph JSON.
+- [x] Record ID-based edge identity in graph files and reject conflicting defaults.
+- [x] Pair parallel edges by exact content, then visible content under `--ignore-attr`, then key.
+
+Regenerate deltas whose base hashes change. Remaining items for 0.13 follow.
+
+| Item                                                                                                                                                                                                       | Why it waits for 0.13                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| **`DiffResult` behind accessors** (Rust). Its vectors are public and its lookups index them lazily: changing a vector after a lookup makes the next one miss (#155). Read-only accessors, as `KGraph` has. | Removes public fields                                     |
+| **`CliIo` in Rust's idiom** (`columns() -> Option<f64>`, `now() -> String`, paths as `&str`).                                                                                                              | Changes a public trait (marked experimental)              |
+| **`entity_type` as a type field** (what LightRAG calls an entity's type).                                                                                                                                  | Changes the output for JSON inputs that have such a field |
 
 ## Not scheduled
 

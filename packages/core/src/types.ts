@@ -106,6 +106,7 @@ export interface GraphInput {
    */
   readonly format?: 'kgdiff.graph';
   readonly version?: 1;
+  readonly edgeIdentity?: EdgeIdentity;
   readonly nodes: readonly NodeInput[];
   readonly edges: readonly EdgeInput[];
   readonly meta?: GraphMeta;
@@ -694,6 +695,7 @@ export interface DiffResult {
 export interface GraphJSON {
   readonly format: 'kgdiff.graph';
   readonly version: 1;
+  readonly edgeIdentity?: EdgeIdentity;
   readonly meta?: GraphMeta;
   readonly nodes: readonly NodeJSON[];
   readonly edges: readonly EdgeJSON[];

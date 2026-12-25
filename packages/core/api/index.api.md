@@ -257,6 +257,7 @@ export type FormatId =
 | 'gexf';
 
 export interface GraphInput {
+    readonly edgeIdentity?: EdgeIdentity;
     readonly edges: readonly EdgeInput[];
     readonly format?: 'kgdiff.graph';
     readonly meta?: GraphMeta;
@@ -273,6 +274,7 @@ export interface GraphIssue {
 export type GraphIssueCode = 'duplicate-node' | 'dangling-edge' | 'duplicate-edge' | 'empty-id' | 'invalid-attr';
 
 export interface GraphJSON {
+    readonly edgeIdentity?: EdgeIdentity;
     readonly edges: readonly EdgeJSON[];
     readonly format: 'kgdiff.graph';
     readonly meta?: GraphMeta;
@@ -556,6 +558,7 @@ export interface ParseOptions {
 
 export interface ParseResult {
     readonly dialect?: JsonDialect;
+    readonly edgeIdentity?: EdgeIdentity;
     readonly format: FormatId;
     readonly graph: GraphInput;
     readonly predicateLabels: Readonly<Record<string, string>>;
@@ -576,6 +579,7 @@ export type ParseWarningCode =
 | 'multiple-ontologies'
 | 'json-index-ids'
 | 'json-ignored-fields'
+| 'edge-direction-conflict'
 | 'json-non-finite'
 | 'jsonld-unmapped-terms'
 | 'obo-unknown-stanza'

@@ -35,6 +35,7 @@ import {
   layoutToJSON,
 } from '@kgdiff/layout';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { stringifyGraph } from '../src/graph-text.js';
 import {
   compactIriSync,
   detectFormatSync,
@@ -61,7 +62,7 @@ const CASES = (JSON.parse(read('conformance/manifest.json')) as { cases: { id: s
 
 function caseOf(id: string): { before: string; after: string; options: DiffOptions } {
   const graph = (side: string) =>
-    JSON.stringify(
+    stringifyGraph(
       (
         JSON.parse(read(`conformance/cases/${id}/expected/parse.${side}.json`)) as {
           graph: unknown;

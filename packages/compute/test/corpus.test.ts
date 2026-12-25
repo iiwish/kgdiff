@@ -17,6 +17,7 @@ import { type DiffOptions, type DiffResult, diffFromJSON, normalize } from '@kgd
 import { type LayoutOptions, type LayoutResult, layoutToJSON } from '@kgdiff/layout';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeInput } from '../../../conformance/inputs.js';
+import { stringifyGraph } from '../src/graph-text.js';
 import {
   estimateLabelWidthSync,
   extendLayoutSync,
@@ -91,7 +92,7 @@ describe.runIf(enabled)('the WebAssembly build reproduces the corpus', () => {
     const spec = readJSON<CaseSpec>(`${dir}case.json`);
     const options = spec.options ?? {};
     const graph = (side: string) =>
-      JSON.stringify(readJSON<{ graph: unknown }>(`${dir}expected/parse.${side}.json`).graph);
+      stringifyGraph(readJSON<{ graph: unknown }>(`${dir}expected/parse.${side}.json`).graph);
     const [before, after] = [graph('before'), graph('after')];
     const normalizeOptions = { edgeIdentity: options.edgeIdentity ?? 'structure' };
     const expected = (file: string) => read(`${dir}expected/${file}`);
@@ -173,7 +174,7 @@ describe.runIf(enabled)('the WebAssembly build reproduces the corpus', () => {
         delete applied.meta.source;
         if (Object.keys(applied.meta).length === 0) delete applied.meta;
       }
-      expect(line(JSON.stringify(applied))).toBe(expected('apply.json'));
+      expect(line(stringifyGraph(applied))).toBe(expected('apply.json'));
     });
 
     it('the layouts, byte for byte the native ones', () => {

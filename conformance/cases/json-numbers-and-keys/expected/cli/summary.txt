@@ -5,6 +5,6 @@ kgdiff  numbers 1 → 2                                                         
 
   Modified 4
   ~ Edited “Keys”                                              content · +1 ~5 attributes · ~1 rela…
-  ~ Edited “Numbers”                                           content · ~6 attributes · ~1 relation
+  ~ Edited “Numbers”                                           content · ~10 attributes · ~1 relati…
   ~ Updated attributes of “Arrays”                             content · ~2 attributes
   ~ Updated attributes of “Duplicate key: the last one wins”   content · ~1 attribute

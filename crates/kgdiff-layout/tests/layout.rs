@@ -89,7 +89,7 @@ fn handles_self_loops_parallel_edges_cycles_and_special_ids() {
 fn gives_every_node_the_radius_of_its_max_degree() {
     let diff = changes(17).diff();
     let layout = layout_diff(&diff, &default()).unwrap();
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         let degree = node.degree.before.max(node.degree.after) as f64;
         assert_eq!(layout.radii[node.id.as_str()], node_radius(degree));
     }
@@ -108,7 +108,7 @@ fn reports_bounds_that_contain_every_box_centered_on_the_origin() {
     let diff = changes(17).diff();
     let layout = layout_diff(&diff, &default()).unwrap();
     let b = layout.bounds;
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         let p = layout.positions[node.id.as_str()];
         let r = layout.radii[node.id.as_str()];
         let (width, height) =
@@ -139,7 +139,7 @@ fn lists_components_largest_first_each_node_once() {
         sorted.sort();
         assert_eq!(component.nodes, sorted);
     }
-    assert_eq!(seen.len(), diff.nodes.len());
+    assert_eq!(seen.len(), diff.nodes().len());
 }
 
 #[test]
@@ -175,8 +175,8 @@ fn does_not_depend_on_input_order() {
     }
     // Union nodes and edges in reverse order (not sorted by id) are sorted by the layout.
     let diff = components(8, 5, 3).diff();
-    let mut nodes = diff.nodes.clone();
-    let mut edges = diff.edges.clone();
+    let mut nodes = diff.nodes().to_vec();
+    let mut edges = diff.edges().to_vec();
     nodes.reverse();
     edges.reverse();
     let reversed = kgdiff_layout::LayoutInput {

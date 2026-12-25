@@ -352,10 +352,10 @@ fn generate_candidates(
     prune_below_floor: bool,
     profiles: &mut ProfileCache,
 ) -> Vec<Pair> {
-    let mut pairs: IndexMap<usize, Pair> = IndexMap::default();
-    let width = a_nodes.len();
+    // The Cartesian product can exceed usize::MAX on wasm32 even for sparse candidates.
+    let mut pairs: IndexMap<(usize, usize), Pair> = IndexMap::default();
     let mut add = |r: usize, a: usize, label: f64| {
-        pairs.entry(r * width + a).or_insert_with(|| Pair {
+        pairs.entry((r, a)).or_insert_with(|| Pair {
             r,
             a,
             same_id: r_nodes[r].id == a_nodes[a].id,
@@ -768,4 +768,35 @@ pub fn match_nodes(
         .collect();
     matches.sort_by(|x, y| x.after.cmp(&y.after));
     (matches, alignment.suggestions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::NodeParts;
+
+    #[test]
+    fn sparse_candidates_stay_distinct_and_sorted_across_the_32_bit_boundary() {
+        let node = |name: &str| {
+            KGNode::from_parts(NodeParts {
+                id: name.into(),
+                label: name.into(),
+                ..NodeParts::default()
+            })
+        };
+        let (removed, added, shared) = (node("r"), node("a"), node("x"));
+        // Only the shared nodes match. Flattening (65536, 0) at this width wraps to (0, 0).
+        let width = 1 << 16;
+        let mut before = vec![&removed; width + 1];
+        let mut after = vec![&added; width];
+        before[0] = &shared;
+        before[width] = &shared;
+        after[0] = &shared;
+        after[1] = &shared;
+        let pairs = generate_candidates(&before, &after, 2.0, true, &mut ProfileCache::new());
+        assert_eq!(
+            pairs.iter().map(|p| (p.r, p.a)).collect::<Vec<_>>(),
+            [(0, 0), (0, 1), (width, 0), (width, 1)]
+        );
+    }
 }

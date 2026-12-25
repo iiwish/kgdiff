@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, BufRead, IsTerminal, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -17,8 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kgdiff_report::{MISSING_VIEWER_HINT, embedded_viewer};
 
 use crate::errors::system_error_code;
-use crate::io::{CliIo, Env, FileStat, StdinError, ViewerBundle, ViewerMissing};
-use crate::paths;
+use crate::io::{CliIo, Env, FileStat, StdinError, ViewerBundle, ViewerMissing, path_str};
 
 /// The process as kgdiff sees it.
 #[derive(Debug, Default)]
@@ -116,7 +116,7 @@ fn random_name(len: usize) -> String {
 /// Whether `path` (links followed) is something other than a regular file or a directory: a
 /// character device such as `/dev/null`, a FIFO, a socket. Renaming over one is refused or
 /// would replace the device node, so it is written in place.
-fn is_special_file(path: &str) -> bool {
+fn is_special_file(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| !m.is_file() && !m.is_dir()) || is_windows_device(path)
 }
 
@@ -125,27 +125,31 @@ fn is_special_file(path: &str) -> bool {
 /// `fs::canonicalize` with "The parameter is incorrect", though it opens and takes what is
 /// written. A device has such a name in every directory (`C:\out\NUL` is `NUL`).
 #[cfg(windows)]
-fn is_windows_device(path: &str) -> bool {
+fn is_windows_device(path: &Path) -> bool {
     winapi_util::Handle::from_path_any(path)
         .and_then(|handle| winapi_util::file::typ(&handle))
         .is_ok_and(|kind| kind.is_char() || kind.is_pipe())
 }
 
 #[cfg(not(windows))]
-fn is_windows_device(_path: &str) -> bool {
+fn is_windows_device(_path: &Path) -> bool {
     false
 }
 
 /// What [`CliIo::stat`] says of a Windows device, which has no volume, index or size: an
 /// identity no file has, the same for one name however its path is written.
-fn windows_device_stat(path: &str) -> FileStat {
+fn windows_device_stat(path: &Path) -> FileStat {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    paths::basename(path).to_ascii_uppercase().hash(&mut hasher);
+    path.file_name()
+        .unwrap_or_default()
+        .to_ascii_uppercase()
+        .hash(&mut hasher);
     FileStat {
         dev: u64::MAX,
         ino: hasher.finish(),
         size: 0,
+        modified: None,
     }
 }
 
@@ -153,15 +157,15 @@ fn windows_device_stat(path: &str) -> FileStat {
 /// permissions of the file it replaces, then rename it over `path`; the temporary file is
 /// removed on failure. A `path` that exists and is not a regular file or a directory
 /// (`/dev/null`, a FIFO) is opened and written directly instead.
-fn write_file_atomic(path: &str, data: &[u8]) -> io::Result<()> {
+fn write_file_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     if is_special_file(path) {
         let mut file = fs::OpenOptions::new().write(true).open(path)?;
         return file.write_all(data).and_then(|()| file.flush());
     }
-    let temp = paths::join(
-        &paths::dirname(path),
-        &format!(".{}.{}.tmp", paths::basename(path), random_hex(12)),
-    );
+    let mut name = std::ffi::OsString::from(".");
+    name.push(path.file_name().unwrap_or_default());
+    name.push(format!(".{}.tmp", random_hex(12)));
+    let temp = path.with_file_name(name);
     let attempt = || -> io::Result<()> {
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -181,78 +185,91 @@ fn write_file_atomic(path: &str, data: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn identity(path: &str, metadata: &fs::Metadata) -> io::Result<(u64, u64)> {
+fn identity(path: &Path, metadata: &fs::Metadata) -> io::Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let _ = path;
     Ok((metadata.dev(), metadata.ino()))
 }
 
 #[cfg(windows)]
-fn identity(path: &str, _metadata: &fs::Metadata) -> io::Result<(u64, u64)> {
+fn identity(path: &Path, _metadata: &fs::Metadata) -> io::Result<(u64, u64)> {
     let handle = winapi_util::Handle::from_path_any(path)?;
     let info = winapi_util::file::information(&handle)?;
     Ok((info.volume_serial_number(), info.file_index()))
 }
 
 #[cfg(not(any(unix, windows)))]
-fn identity(_path: &str, _metadata: &fs::Metadata) -> io::Result<(u64, u64)> {
+fn identity(_path: &Path, _metadata: &fs::Metadata) -> io::Result<(u64, u64)> {
     Ok((0, 0))
 }
 
 /// `canonicalize` without Windows' `\\?\` prefix, as `realpath` writes paths.
-fn display_path(path: std::path::PathBuf) -> String {
-    let text = path.to_string_lossy().into_owned();
-    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
-        return format!(r"\\{unc}");
+fn display_path(path: PathBuf) -> PathBuf {
+    if cfg!(windows)
+        && let Some(text) = path.to_str()
+    {
+        if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{unc}").into();
+        }
+        if let Some(local) = text.strip_prefix(r"\\?\") {
+            return local.into();
+        }
     }
-    text.strip_prefix(r"\\?\")
-        .map_or(text.clone(), str::to_owned)
+    path
 }
 
-/// `Date.prototype.toISOString`: `2026-11-09T12:34:56.789Z`.
-pub fn iso_timestamp(time: SystemTime) -> String {
-    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
-    let secs = since.as_secs();
-    let millis = since.subsec_millis();
-    let days = i64::try_from(secs / 86_400).unwrap_or(0);
-    let rem = secs % 86_400;
-    let (hour, minute, second) = (rem / 3600, (rem % 3600) / 60, rem % 60);
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
+/// Keep the DLL entry point fixed. Pass a single file URI so even a path with
+/// spaces, commas or literal %NAME% needs no quoting or shell expansion.
+fn windows_open_command(system_root: &Path, path: &str) -> io::Result<Command> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid Windows report path");
+    let path = path.replace('\\', "/");
+    let (mut uri, rest) = if let Some(unc) = path.strip_prefix("//") {
+        let (host, share) = unc.split_once('/').ok_or_else(invalid)?;
+        if matches!(host, "" | "." | "..") || share.is_empty() || share.starts_with('/') {
+            return Err(invalid());
+        }
+        (String::from("file://"), unc)
+    } else if let [drive, b':', b'/', ..] = path.as_bytes()
+        && drive.is_ascii_alphabetic()
+    {
+        (format!("file:///{}:/", char::from(*drive)), &path[3..])
+    } else {
+        return Err(invalid());
+    };
+    for byte in rest.bytes() {
+        match byte {
+            0..=31 | b'<' | b'>' | b':' | b'"' | b'|' | b'?' | b'*' => return Err(invalid()),
+            b'/' | b'-' | b'.' | b'_' | b'~' | b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' => {
+                uri.push(char::from(byte));
+            }
+            _ => {
+                use std::fmt::Write as _;
+                write!(uri, "%{byte:02X}").expect("writing to a string cannot fail");
+            }
+        }
+    }
+    let mut command = Command::new(system_root.join("System32").join("rundll32.exe"));
+    command.arg("url.dll,FileProtocolHandler").arg(uri);
+    Ok(command)
 }
 
 /// The command that opens a file with the default application.
-fn open_command(path: &str) -> Command {
-    if cfg!(target_os = "macos") {
-        let mut c = Command::new("open");
-        c.arg(path);
-        c
-    } else if cfg!(windows) {
-        #[cfg_attr(not(windows), allow(unused_mut))]
-        let mut c = Command::new("cmd");
-        // `start` takes its first quoted argument as a window title, hence the empty "". With
-        // /s, cmd strips the outer quotes and runs the rest verbatim.
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            c.raw_arg("/d /s /c")
-                .raw_arg(format!("\"start \"\" \"{path}\"\""));
-        }
-        c
-    } else {
-        let mut c = Command::new("xdg-open");
-        c.arg(path);
-        c
+fn open_command(path: &str) -> io::Result<Command> {
+    if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot")
+            .filter(|root| Path::new(root).is_absolute())
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "missing Windows system root")
+            })?;
+        return windows_open_command(Path::new(&root), path);
     }
+    let mut command = Command::new(if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    });
+    command.arg(path);
+    Ok(command)
 }
 
 impl CliIo for SystemIo {
@@ -281,7 +298,7 @@ impl CliIo for SystemIo {
         Ok(data)
     }
 
-    fn read_file(&mut self, path: &str) -> io::Result<Vec<u8>> {
+    fn read_file(&mut self, path: &Path) -> io::Result<Vec<u8>> {
         // Windows refuses to open a directory as a file: name it as Node does.
         if cfg!(windows) && fs::metadata(path).is_ok_and(|m| m.is_dir()) {
             return Err(io::Error::from(io::ErrorKind::IsADirectory));
@@ -289,11 +306,11 @@ impl CliIo for SystemIo {
         fs::read(path)
     }
 
-    fn write_file(&mut self, path: &str, data: &[u8]) -> io::Result<()> {
+    fn write_file(&mut self, path: &Path, data: &[u8]) -> io::Result<()> {
         write_file_atomic(path, data)
     }
 
-    fn stat(&mut self, path: &str) -> io::Result<Option<FileStat>> {
+    fn stat(&mut self, path: &Path) -> io::Result<Option<FileStat>> {
         match fs::metadata(path) {
             Ok(metadata) => {
                 let (dev, ino) = identity(path, &metadata)?;
@@ -301,6 +318,7 @@ impl CliIo for SystemIo {
                     dev,
                     ino,
                     size: metadata.len(),
+                    modified: metadata.modified().ok(),
                 }))
             }
             Err(error) if matches!(system_error_code(&error), Some("ENOENT" | "ENOTDIR")) => {
@@ -312,7 +330,7 @@ impl CliIo for SystemIo {
     }
 
     #[cfg(unix)]
-    fn is_null_device(&self, path: &str) -> bool {
+    fn is_null_device(&self, path: &Path) -> bool {
         use std::os::unix::fs::{FileTypeExt, MetadataExt};
         fs::metadata(path).is_ok_and(|file| {
             file.file_type().is_char_device()
@@ -323,24 +341,25 @@ impl CliIo for SystemIo {
     }
 
     #[cfg(windows)]
-    fn is_null_device(&self, path: &str) -> bool {
-        paths::basename(path).eq_ignore_ascii_case("NUL")
+    fn is_null_device(&self, path: &Path) -> bool {
+        path.file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("NUL"))
             && winapi_util::Handle::from_path_any(path)
                 .and_then(|handle| winapi_util::file::typ(&handle))
                 .is_ok_and(|kind| kind.is_char())
     }
 
-    fn realpath(&mut self, path: &str) -> io::Result<String> {
+    fn realpath(&mut self, path: &Path) -> io::Result<PathBuf> {
         match fs::canonicalize(path) {
             Err(_) if is_windows_device(path) => Ok(path.to_owned()),
             other => other.map(display_path),
         }
     }
 
-    fn cwd(&self) -> String {
+    fn cwd(&self) -> PathBuf {
         std::env::current_dir()
             .map(display_path)
-            .unwrap_or_else(|_| ".".to_owned())
+            .unwrap_or_else(|_| ".".into())
     }
 
     fn is_tty(&self) -> bool {
@@ -355,11 +374,11 @@ impl CliIo for SystemIo {
         io::stdin().is_terminal()
     }
 
-    fn columns(&self) -> Option<f64> {
+    fn columns(&self) -> Option<usize> {
         if !self.is_tty() {
             return None;
         }
-        terminal_size::terminal_size_of(io::stdout()).map(|(w, _)| f64::from(w.0))
+        terminal_size::terminal_size_of(io::stdout()).map(|(w, _)| usize::from(w.0))
     }
 
     fn runtime(&self) -> Option<String> {
@@ -377,14 +396,14 @@ impl CliIo for SystemIo {
         Some(format!("{platform} {arch}, native"))
     }
 
-    fn now(&mut self) -> io::Result<String> {
-        Ok(iso_timestamp(SystemTime::now()))
+    fn now(&mut self) -> io::Result<SystemTime> {
+        Ok(SystemTime::now())
     }
 
-    fn make_temp_dir(&mut self) -> io::Result<String> {
+    fn make_temp_dir(&mut self) -> io::Result<PathBuf> {
         let base = display_path(std::env::temp_dir());
         loop {
-            let dir = paths::join(&base, &format!("kgdiff-{}", random_name(6)));
+            let dir = base.join(format!("kgdiff-{}", random_name(6)));
             let mut builder = fs::DirBuilder::new();
             #[cfg(unix)]
             std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -396,8 +415,8 @@ impl CliIo for SystemIo {
         }
     }
 
-    fn open_file(&mut self, path: &str) -> io::Result<()> {
-        let mut command = open_command(path);
+    fn open_file(&mut self, path: &Path) -> io::Result<()> {
+        let mut command = open_command(path_str(path)?)?;
         let program = command.get_program().to_string_lossy().into_owned();
         command
             .stdin(Stdio::null())
@@ -434,14 +453,64 @@ impl CliIo for SystemIo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     #[test]
-    fn writes_iso_timestamps() {
-        assert_eq!(iso_timestamp(UNIX_EPOCH), "1970-01-01T00:00:00.000Z");
-        let t = UNIX_EPOCH + Duration::from_millis(1_793_534_400_123);
-        assert_eq!(iso_timestamp(t), "2026-11-01T12:00:00.123Z");
-        let leap = UNIX_EPOCH + Duration::from_secs(951_782_400);
-        assert_eq!(iso_timestamp(leap), "2000-02-29T00:00:00.000Z");
+    fn windows_opener_passes_one_literal_file_uri() {
+        let root = Path::new(r"C:\Windows");
+        for (path, uri) in [
+            (
+                r"C:\reports\-%TEMP% & #1,图.html",
+                "file:///C:/reports/-%25TEMP%25%20%26%20%231%2C%E5%9B%BE.html",
+            ),
+            (r"\\server\share\%20.html", "file://server/share/%2520.html"),
+            ("D:/-report.html", "file:///D:/-report.html"),
+        ] {
+            let command = windows_open_command(root, path).unwrap();
+            assert_eq!(
+                command.get_program(),
+                root.join("System32").join("rundll32.exe")
+            );
+            assert!(command.get_args().eq(["url.dll,FileProtocolHandler", uri]));
+        }
+    }
+
+    #[test]
+    fn windows_opener_rejects_invalid_paths_and_switches() {
+        let root = Path::new(r"C:\Windows");
+        for path in [
+            r#"C:\reports\a"b.html"#,
+            r"C:\reports\a|b.html",
+            "C:\\a\nb.html",
+            "/select,report.html",
+            "-report.html",
+            "C:report.html",
+            r"\\.\pipe\report",
+            "https://example.org/report.html",
+        ] {
+            assert_eq!(
+                windows_open_command(root, path).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput,
+                "{path}"
+            );
+        }
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn opener_rejects_non_utf8_paths() {
+        #[cfg(unix)]
+        let path = {
+            use std::os::unix::ffi::OsStrExt;
+            PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/\xff.html"))
+        };
+        #[cfg(windows)]
+        let path = {
+            use std::os::windows::ffi::OsStringExt;
+            PathBuf::from(std::ffi::OsString::from_wide(&[67, 58, 92, 0xd800]))
+        };
+        assert_eq!(
+            SystemIo.open_file(&path).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
     }
 }

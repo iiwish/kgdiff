@@ -41,8 +41,8 @@ pub struct RawInput {
 }
 
 /// `path` against the working directory.
-pub fn resolve_path(io: &dyn CliIo, path: &str) -> String {
-    paths::resolve(&io.cwd(), path)
+pub fn resolve_path(io: &dyn CliIo, path: &str) -> std::io::Result<String> {
+    Ok(paths::resolve(crate::io::path_str(&io.cwd())?, path))
 }
 
 /// The hint of an input file that does not exist.
@@ -282,30 +282,33 @@ pub fn read_input(
     } else {
         let display = sanitize(path);
         let where_ = format!("{role} \"{display}\"");
-        let absolute = resolve_path(io, path);
+        let absolute = resolve_path(io, path)?;
         // `None`: larger than the limit.
         let read = |io: &mut dyn CliIo| -> Result<Option<Vec<u8>>, std::io::Error> {
-            if let Some(stat) = io.stat(&absolute)?
+            if let Some(stat) = io.stat(absolute.as_ref())?
                 && stat.size > limit
             {
                 return Ok(None);
             }
-            io.read_file(&absolute).map(Some)
+            io.read_file(absolute.as_ref()).map(Some)
         };
         let bytes = match read(io) {
             Ok(Some(bytes)) => bytes,
             Ok(None) => return Err(too_large(&where_, limit).into()),
             Err(error) => {
-                let hint = match system_error_code(&error) {
+                let code = system_error_code(&error);
+                let hint = match code {
                     Some("ENOENT") => Some(MISSING_FILE_HINT),
                     Some("EISDIR") => Some("Pass a file, not a directory."),
                     Some("EACCES") => Some("Check the file permissions."),
                     _ => None,
                 };
                 let message = format!("Cannot read {where_}: {}.", system_reason(&error));
-                return Err(input_error(message, hint.map(str::to_owned))
-                    .caused_by(error.into())
-                    .into());
+                let mut failure = input_error(message, hint.map(str::to_owned));
+                if code == Some("ENOENT") {
+                    failure.missing_input = Some(path.into());
+                }
+                return Err(failure.caused_by(error.into()).into());
             }
         };
         let base = paths::basename(path);

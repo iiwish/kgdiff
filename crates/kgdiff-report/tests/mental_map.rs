@@ -173,7 +173,7 @@ fn written(document: &Value, id: &str) -> String {
 /// the example lays the diff out first (`diff_map_first`, then `next_map_of`).
 fn next_map(diff: &DiffResult, previous: &LayoutResult) -> kgdiff_core::Result<LayoutResult> {
     let mut pinned: IndexMap<UnionId, Point> = IndexMap::default();
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         if let (Some(before), Some(after)) = (&node.before_id, &node.after_id)
             && let Some(position) = previous.positions.get(before.as_str())
         {
@@ -263,7 +263,7 @@ fn walk(pair: &Pair, schemas: &Schemas) -> (Maps, Seen) {
         sorted(pair.after.nodes().map(|n| n.id())),
         "{what}: every after node has a position"
     );
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         match (&node.before_id, &node.after_id) {
             (Some(before), Some(after)) => {
                 seen.continued += 1;
@@ -332,10 +332,10 @@ fn walk(pair: &Pair, schemas: &Schemas) -> (Maps, Seen) {
     assert!(both.hidden.is_empty(), "{what}");
     assert_eq!(
         sorted(both.positions.keys()),
-        sorted(diff.nodes.iter().map(|node| &node.id)),
+        sorted(diff.nodes().iter().map(|node| &node.id)),
         "{what}: every union node has a position"
     );
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         let at = both.positions[node.id.as_str()];
         if let Some(after) = &node.after_id {
             assert!(
@@ -352,7 +352,7 @@ fn walk(pair: &Pair, schemas: &Schemas) -> (Maps, Seen) {
             );
         }
     }
-    if !diff.nodes.is_empty() {
+    if !diff.nodes().is_empty() {
         assert_eq!(both.stats.strategy, LayoutStrategy::Anchored, "{what}");
         assert_eq!(
             both.stats.iterations, 0,
@@ -376,7 +376,7 @@ fn walk(pair: &Pair, schemas: &Schemas) -> (Maps, Seen) {
     assert!(!needs_compute(&payload), "{what}");
     // What a page reads from the payload is what the stored map of step 1 said, as text.
     let stored_document = json::parse(&stored).unwrap();
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         if let Some(before) = &node.before_id {
             assert_eq!(
                 written(payload.get("layout").unwrap(), node.id.as_str()),
@@ -392,8 +392,8 @@ fn walk(pair: &Pair, schemas: &Schemas) -> (Maps, Seen) {
     let packed = reread.get("diff").unwrap();
     let diff_read = diff_from_json(&unpack_diff_json(packed).unwrap()).unwrap();
     let layout_read = layout_from_json(reread.get("layout").unwrap()).unwrap();
-    assert_eq!(diff_read.nodes.len(), diff.nodes.len(), "{what}");
-    for node in &diff_read.nodes {
+    assert_eq!(diff_read.nodes().len(), diff.nodes().len(), "{what}");
+    for node in diff_read.nodes() {
         assert!(
             same(
                 layout_read.positions[node.id.as_str()],
@@ -410,7 +410,7 @@ fn walk(pair: &Pair, schemas: &Schemas) -> (Maps, Seen) {
         "{what}: a full layout needs no compute add-on"
     );
 
-    for hunk in &diff.hunks {
+    for hunk in diff.hunks() {
         seen.merges += usize::from(hunk.kind == HunkKind::Merge);
         seen.splits += usize::from(hunk.kind == HunkKind::Split);
     }
@@ -487,7 +487,7 @@ fn positions_carried_by_id_keep_only_the_nodes_whose_id_is_stable() {
         let what = &pair.name;
         let (maps, _) = walk(pair, &schemas);
         let naive = by_id(pair, &maps.previous);
-        for node in &maps.diff.nodes {
+        for node in maps.diff.nodes() {
             let (Some(before), Some(after)) = (&node.before_id, &node.after_id) else {
                 continue;
             };
@@ -508,7 +508,7 @@ fn positions_carried_by_id_keep_only_the_nodes_whose_id_is_stable() {
         let stable = |n: &kgdiff_core::model::UnionNode| {
             n.before_id.is_none() || n.after_id.is_none() || n.before_id == n.after_id
         };
-        if maps.diff.nodes.iter().all(stable) {
+        if maps.diff.nodes().iter().all(stable) {
             // With stable ids both ways are one: pins for nodes that are gone are not read.
             assert_eq!(document(&naive), document(&maps.next), "{what}");
         }
@@ -552,7 +552,7 @@ fn the_diff_laid_out_first_keeps_the_map_and_clears_the_removed_nodes() {
         assert_eq!(both.scope, LayoutScope::All, "{what}");
         assert_eq!(
             sorted(both.positions.keys()),
-            sorted(diff.nodes.iter().map(|node| &node.id)),
+            sorted(diff.nodes().iter().map(|node| &node.id)),
             "{what}"
         );
         assert_eq!(
@@ -560,7 +560,7 @@ fn the_diff_laid_out_first_keeps_the_map_and_clears_the_removed_nodes() {
             sorted(pair.after.nodes().map(|n| n.id())),
             "{what}"
         );
-        for node in &diff.nodes {
+        for node in diff.nodes() {
             let at = both.positions[node.id.as_str()];
             if let Some(before) = &node.before_id {
                 assert!(
@@ -578,8 +578,8 @@ fn the_diff_laid_out_first_keeps_the_map_and_clears_the_removed_nodes() {
                 );
             }
         }
-        for added in diff.nodes.iter().filter(|n| n.before_id.is_none()) {
-            for removed in diff.nodes.iter().filter(|n| n.after_id.is_none()) {
+        for added in diff.nodes().iter().filter(|n| n.before_id.is_none()) {
+            for removed in diff.nodes().iter().filter(|n| n.after_id.is_none()) {
                 let gap = gap(&both, added.id.as_str(), removed.id.as_str());
                 assert!(
                     gap >= 0.0,
@@ -656,7 +656,7 @@ fn positions_on_the_nodes_say_what_pins_say() {
 
         // The after version with the carried positions on its nodes, and no pins.
         let carried: IndexMap<JsStr, Point> = diff
-            .nodes
+            .nodes()
             .iter()
             .filter_map(|node| {
                 let (before, after) = (node.before_id.as_ref()?, node.after_id.as_ref()?);

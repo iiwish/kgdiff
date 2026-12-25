@@ -42,6 +42,7 @@
         "target": "赤壁",
         "predicate": "参战",
         "attrs": {
+          "undirected": true,
           "weight": 0.5
         }
       },
@@ -50,7 +51,8 @@
         "target": "孙权",
         "predicate": "结盟",
         "attrs": {
-          "since": 208
+          "since": 208,
+          "undirected": true
         }
       },
       {
@@ -58,6 +60,7 @@
         "target": "赤壁",
         "predicate": "参战",
         "attrs": {
+          "undirected": true,
           "weight": 0.5
         }
       },
@@ -66,6 +69,7 @@
         "target": "赤壁",
         "predicate": "参战",
         "attrs": {
+          "undirected": true,
           "weight": 1
         }
       }

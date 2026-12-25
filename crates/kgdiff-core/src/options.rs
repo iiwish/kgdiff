@@ -246,6 +246,44 @@ pub fn resolve_edge_identity(
     }
 }
 
+/// The identity declared by a marked graph document, if any.
+///
+/// # Errors
+/// An invalid `edgeIdentity` declaration.
+pub fn graph_edge_identity(graph: &Value) -> Result<Option<EdgeIdentity>> {
+    if graph.get("format").and_then(Value::as_str) != Some("kgdiff.graph") {
+        return Ok(None);
+    }
+    graph
+        .get("edgeIdentity")
+        .map(|v| resolve_edge_identity(Some(v), EdgeIdentity::Structure))
+        .transpose()
+}
+
+/// Resolve a diff's options using the graph declarations only when the caller
+/// did not choose an identity. Normalization and delta application stay explicit.
+///
+/// # Errors
+/// Invalid options or conflicting declarations without an explicit override.
+pub fn resolve_graph_options(
+    options: Option<&Value>,
+    before: Option<EdgeIdentity>,
+    after: Option<EdgeIdentity>,
+) -> Result<DiffOptions> {
+    let mut resolved = resolve_options(options)?;
+    if options.and_then(|o| o.get("edgeIdentity")).is_none() {
+        if let (Some(a), Some(b)) = (before, after)
+            && a != b
+        {
+            return Err(invalid("Graphs declare different edge identities. Set --edge-identity (edgeIdentity) to id or structure.".to_owned(), "edgeIdentity"));
+        }
+        if let Some(identity) = before.or(after) {
+            resolved.edge_identity = identity;
+        }
+    }
+    Ok(resolved)
+}
+
 /// `resolveOptions`: `DiffOptions` given as JSON (`undefined` members absent), every default
 /// filled in; lists de-duplicated, `ignoreAttrs` sorted.
 ///

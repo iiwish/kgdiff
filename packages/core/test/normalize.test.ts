@@ -364,6 +364,25 @@ describe('normalize: the kgdiff JSON marker', () => {
     expect(hashGraph(marked)).toBe(hashGraph(normalize(graph)));
   });
 
+  it('checks edgeIdentity on marked graphs without overriding normalization options', () => {
+    const marked = { format: 'kgdiff.graph', version: 1, ...graph } as const;
+    for (const edgeIdentity of ['bad', null, 0]) {
+      const input = { ...marked, edgeIdentity } as unknown as GraphInput;
+      expect(() => normalize(input)).toThrowError(
+        expect.objectContaining({
+          code: 'invalid-input',
+          message: expect.stringContaining('edgeIdentity'),
+        }),
+      );
+    }
+    expect(normalize({ ...marked, edgeIdentity: 'id' }).edgeIdentity).toBe('structure');
+    expect(
+      normalize({ ...marked, edgeIdentity: 'structure' }, { edgeIdentity: 'id' }).edgeIdentity,
+    ).toBe('id');
+    const unmarked = { ...graph, edgeIdentity: 'bad' } as unknown as GraphInput;
+    expect(normalize(unmarked).edgeIdentity).toBe('structure');
+  });
+
   it('rejects other graph versions, a missing version included', () => {
     for (const version of [2, 0, '1', undefined]) {
       const input = { format: 'kgdiff.graph', version, ...graph } as unknown as GraphInput;

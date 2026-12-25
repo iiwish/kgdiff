@@ -5,6 +5,7 @@ import {
   diffJSON,
   diffSync,
   init,
+  json,
   matchNodesSync,
   textSimilaritySync,
   version,
@@ -85,4 +86,31 @@ describe.runIf(enabled)('@kgdiff/compute', () => {
     expect(options).toMatchObject({ code: 'invalid-input' });
     expect((options as Error).message).toMatch(/edgeIdentity/);
   });
+});
+
+it.runIf(enabled)(
+  'keeps large numeric IDs distinct and parsed exponent attributes numeric',
+  async () => {
+    await init();
+    const raw =
+      '{"nodes":[{"id":9007199254740992},{"id":9007199254740993,"attrs":{"n":1e20,"note":"\\"9007199254740993"}}],"edges":[]}';
+    const a = diffSync(raw, raw);
+    expect(a.before.nodes.size).toBe(2);
+    expect(a.before.nodes.get('9007199254740993')?.attrs.n).toBe(1e20);
+    expect(diffJSON(a.before, a.after)).toBe(diffJSON(raw, raw));
+  },
+);
+
+it.runIf(enabled)('normalization keeps unsafe-range doubles numeric on every read', async () => {
+  await init();
+  const raw =
+    '{"nodes":[{"id":"x","attrs":{"n":1e20,"values":[-1e20,9007199254740992.0,1e21,9007199254740993]}}],"edges":[]}';
+  const normalized = json.normalize(raw);
+  expect(JSON.parse(normalized).nodes[0].attrs.n).toBe(1e20);
+  expect(json.normalize(normalized)).toBe(normalized);
+  expect(json.hashGraph(normalized)).toBe(json.hashGraph(raw));
+  expect(json.diff(raw, normalized)).toBe(json.diff(raw, raw));
+  const attrs = diffSync(normalized, raw).before.nodes.get('x')?.attrs;
+  expect(attrs?.n).toBe(1e20);
+  expect(attrs?.values).toEqual([-1e20, 2 ** 53, 1e21, '9007199254740993']);
 });

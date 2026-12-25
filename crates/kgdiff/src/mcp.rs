@@ -32,20 +32,23 @@
 //! can read and act on, not a protocol error.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use kgdiff_core::js::{Object, Value, json};
 use kgdiff_core::model::{Hunk, HunkKind, ReplayPhase, UnionId};
-use kgdiff_core::{DeltaOp, format_hunk};
+use kgdiff_core::{DeltaOp, DiffResult, Locale, format_hunk};
 use kgdiff_report::markdown::MARKDOWN_HUNK_LIMIT;
 use kgdiff_report::{MarkdownOptions, Painter, render_markdown};
 
 use crate::VERSION;
-use crate::args::{Command, STDIO, parse_command_line};
+use crate::args::{Command, DiffCommandOptions, Format, STDIO, parse_command_line};
 use crate::commands::{read_and_diff, run_diff_with_match_hint};
-use crate::errors::{CliResult, bug_report_url, format_error};
-use crate::inputs::{MISSING_FILE_HINT, resolve_path};
+use crate::errors::{CliResult, Failure, bug_report_url, format_error};
+use crate::inputs::{max_input_bytes, resolve_path};
 use crate::io::{CliIo, Env, FileStat, StdinError, ViewerBundle, ViewerMissing};
 use crate::output::OutputContext;
+use crate::paths;
 
 /// The protocol revision a request names in its `_meta` (MCP 2026-07-28).
 pub const PROTOCOL_VERSION: &str = "2026-07-28";
@@ -140,7 +143,7 @@ pub fn serve(io: &mut dyn CliIo) -> CliResult<u8> {
         "kgdiff {VERSION} mcp (experimental): serving MCP {PROTOCOL_VERSION} and {} on stdio until stdin closes\n",
         LEGACY_VERSIONS[0]
     ));
-    let mut server = Server { legacy: None };
+    let mut server = Server::default();
     loop {
         let response = match io.read_stdin_line(MAX_MESSAGE_BYTES) {
             Ok(None) => return Ok(0),
@@ -162,8 +165,10 @@ pub fn serve(io: &mut dyn CliIo) -> CliResult<u8> {
     }
 }
 
-/// The state of a stdio connection: the legacy revision `initialize` chose, if any.
+/// Each stdio connection owns its comparison cache and negotiated legacy revision.
+#[derive(Default)]
 struct Server {
+    cache: DiffCache,
     legacy: Option<&'static str>,
 }
 
@@ -284,7 +289,7 @@ impl Server {
         let mut result = match method {
             "server/discover" => discover(),
             "tools/list" => tools_list(modern),
-            "tools/call" => call_tool(params, io)?,
+            "tools/call" => call_tool(params, io, &mut self.cache)?,
             _ => {
                 return Err(rpc_error(
                     METHOD_NOT_FOUND,
@@ -397,6 +402,7 @@ impl Tool {
             "match",
             "threshold",
             "hierarchy",
+            "edge_identity",
             "ignore_attrs",
         ];
         out.extend_from_slice(match self {
@@ -425,6 +431,7 @@ const SHARED_PROPERTIES: &str = r#"
     "match": {"type": "string", "enum": ["id", "auto", "similarity"], "description": "Node matching, as --match: id, auto (the default) or similarity. Use similarity when node ids are generated on each run, as in LLM extraction."},
     "threshold": {"type": "number", "minimum": 0, "maximum": 1, "description": "The similarity acceptance threshold, as --threshold (default 0.82)."},
     "hierarchy": {"type": "array", "items": {"type": "string"}, "description": "Hierarchy predicates, as --hierarchy; they replace the defaults when given."},
+    "edge_identity": {"type": "string", "enum": ["structure", "id"], "description": "Override the graph files’ edge identity, as --edge-identity."},
     "ignore_attrs": {"type": "array", "items": {"type": "string"}, "description": "Attributes to ignore when comparing, as --ignore-attr."}"#;
 
 fn input_schema(tool: Tool) -> Value {
@@ -502,7 +509,7 @@ fn tool_definition(tool: Tool) -> Value {
              and the delta ops it is made of. All supplied filters (kind, phase, node) apply \
              together before paging. Use it to read a diff that the Markdown of \
              diff_graphs cuts short: start at offset 0 and pass next_offset until it is null. \
-             Every call computes the diff again, so the inputs must not change between pages. \
+             This session may briefly reuse a cached diff. Keep inputs unchanged between pages. \
              Reads the two graphs and writes nothing.",
             true,
         ),
@@ -555,7 +562,11 @@ fn text_block(text: impl Into<String>) -> Value {
 
 /// `tools/call`: an unknown tool or malformed params are protocol errors; everything that goes
 /// wrong running a tool, from its arguments on, is a result with `isError`.
-fn call_tool(params: &Object, io: &mut dyn CliIo) -> Result<Object, RpcError> {
+fn call_tool(
+    params: &Object,
+    io: &mut dyn CliIo,
+    cache: &mut DiffCache,
+) -> Result<Object, RpcError> {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err(rpc_error(
             INVALID_PARAMS,
@@ -585,8 +596,8 @@ fn call_tool(params: &Object, io: &mut dyn CliIo) -> Result<Object, RpcError> {
             ));
         }
     };
-    let outcome = catch_unwind(AssertUnwindSafe(|| run_tool(tool, &arguments, io))).unwrap_or_else(
-        |payload| {
+    let outcome = catch_unwind(AssertUnwindSafe(|| run_tool(tool, &arguments, io, cache)))
+        .unwrap_or_else(|payload| {
             let message = payload
                 .downcast_ref::<&str>()
                 .map(|s| (*s).to_owned())
@@ -596,8 +607,7 @@ fn call_tool(params: &Object, io: &mut dyn CliIo) -> Result<Object, RpcError> {
                 "error: Unexpected error: {message}. This is a bug in kgdiff; please report it: {}",
                 bug_report_url(VERSION, io.runtime().as_deref())
             ))
-        },
-    );
+        });
     Ok(match outcome {
         Ok((texts, structured)) => object([
             (
@@ -617,20 +627,27 @@ fn call_tool(params: &Object, io: &mut dyn CliIo) -> Result<Object, RpcError> {
 /// The text blocks and the structured content of a successful call, or the error message.
 type ToolOutcome = Result<(Vec<String>, Object), String>;
 
-fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
+fn run_tool(
+    tool: Tool,
+    arguments: &Object,
+    io: &mut dyn CliIo,
+    cache: &mut DiffCache,
+) -> ToolOutcome {
     let call = command_line(tool, arguments)?;
     // The texts, at the absolute path their name resolves to, where the pipeline reads them.
+    let cwd = io.cwd();
+    let cwd = crate::io::path_str(&cwd).map_err(|error| error.to_string())?;
     let texts: Vec<(String, Vec<u8>)> = call
         .texts
         .iter()
-        .map(|(name, text)| (resolve_path(&*io, name), text.as_bytes().to_vec()))
+        .map(|(name, text)| (paths::resolve(cwd, name), text.as_bytes().to_vec()))
         .collect();
     for (key, path) in &call.paths {
-        let absolute = resolve_path(&*io, path);
+        let absolute = paths::resolve(cwd, path);
         if let Some((name, _)) = call
             .texts
             .iter()
-            .find(|(name, _)| resolve_path(&*io, name) == absolute)
+            .find(|(name, _)| paths::resolve(cwd, name) == absolute)
         {
             return Err(format!(
                 "error: \"{key}\" is the file \"{path}\", the name the graph of \"{name}\" goes by in this call.\nhint: Pass that graph as text too, or the other one as a file."
@@ -644,8 +661,12 @@ fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
     };
     let outcome = match parse_command_line(&call.argv) {
         Ok(Command::Diff(options)) => match tool {
-            Tool::DiffGraphs => diff_graphs(&options, call.hunk_limit, &mut capture),
-            Tool::ListChanges => list_changes(&options, call.page, &call.filter, &mut capture),
+            Tool::DiffGraphs => cache.render(&options, &mut capture, |diff, title, locale| {
+                diff_graphs(diff, title, locale, &options, call.hunk_limit)
+            }),
+            Tool::ListChanges => cache.render(&options, &mut capture, |diff, _, locale| {
+                list_changes(diff, locale, call.page, &call.filter)
+            }),
             Tool::WriteReport => write_report(&options, &mut capture),
         },
         Ok(_) => unreachable!("a command line with two positionals is a diff"),
@@ -664,15 +685,23 @@ fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
             }
             Ok((texts, structured))
         }
-        Err(failure) => {
-            // Stdin is not an option here; where relative paths start is what helps.
-            let mut text = format_error(&failure, &Painter::plain(), false, None).replace(
-                MISSING_FILE_HINT,
-                &format!(
-                    "Check the path: relative paths resolve against {}, the server's working directory.",
-                    io.cwd()
-                ),
-            );
+        Err(mut failure) => {
+            // The other input can have a different kind of path. Use the argument
+            // that failed, before formatting the error or resolving the path.
+            if let Failure::Cli(error) = &mut failure
+                && let Some(path) = &error.missing_input
+            {
+                error.hint = Some(if paths::is_absolute(path) {
+                    "Check the path.".to_owned()
+                } else {
+                    format!(
+                        "Check the path. Relative paths resolve against {}, the server's working directory. Use an absolute path or set the MCP server's working directory (cwd) to the directory containing your graphs.",
+                        io.cwd().display()
+                    )
+                });
+            }
+            let mut text = format_error(&failure, &Painter::plain(), false, None);
+            text = text.replace("--edge-identity (edgeIdentity)", "edge_identity");
             // The report's path is the argument `output` here, not the flag `--html`.
             if tool == Tool::WriteReport {
                 text = text.replacen("error: --html \"", "error: output \"", 1);
@@ -837,6 +866,9 @@ fn command_line(tool: Tool, arguments: &Object) -> Result<Call, String> {
     for predicate in list("hierarchy")? {
         argv.push(format!("--hierarchy={predicate}"));
     }
+    if let Some(identity) = string("edge_identity")? {
+        argv.push(format!("--edge-identity={identity}"));
+    }
     for key in list("ignore_attrs")? {
         argv.push(format!("--ignore-attr={key}"));
     }
@@ -903,26 +935,155 @@ fn command_line(tool: Tool, arguments: &Object) -> Result<Call, String> {
     Ok(call)
 }
 
+const CACHE_SLOTS: usize = 2;
+
+#[derive(PartialEq, Eq)]
+enum SideKey {
+    Inline {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    File {
+        // Warnings use the original spelling, even for two aliases of the same file.
+        name: String,
+        resolved: String,
+        realpath: PathBuf,
+        dev: u64,
+        ino: u64,
+        size: u64,
+        modified: SystemTime,
+    },
+}
+
+impl SideKey {
+    fn new(name: &str, io: &mut Capture<'_>) -> Option<Self> {
+        let resolved = resolve_path(io, name).ok()?;
+        let path = Path::new(&resolved);
+        if let Some((_, bytes)) = io.text(path) {
+            return Some(Self::Inline {
+                name: name.to_owned(),
+                bytes: bytes.to_vec(),
+            });
+        }
+        let stat = io.stat(path).ok()??;
+        let modified = stat.modified?;
+        // A same-size rewrite can share this timestamp. Do not even populate the
+        // cache until the whole second has elapsed, or if the clock is behind.
+        if io.now().ok()?.duration_since(modified).ok()?.as_secs() == 0 {
+            return None;
+        }
+        Some(Self::File {
+            name: name.to_owned(),
+            realpath: io.realpath(path).ok()?,
+            resolved,
+            dev: stat.dev,
+            ino: stat.ino,
+            size: stat.size,
+            modified,
+        })
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct CacheKey {
+    before: SideKey,
+    after: SideKey,
+    before_format: Format,
+    after_format: Format,
+    languages: Option<Vec<String>>,
+    allow_empty: bool,
+    diff_options: String,
+    title: Option<String>,
+    locale: Locale,
+    max_input_bytes: u64,
+}
+
+impl CacheKey {
+    fn new(o: &DiffCommandOptions, locale: Locale, io: &mut Capture<'_>) -> Option<Self> {
+        Some(Self {
+            max_input_bytes: max_input_bytes(io).ok()?,
+            before: SideKey::new(&o.before, io)?,
+            after: SideKey::new(&o.after, io)?,
+            before_format: o.before_format,
+            after_format: o.after_format,
+            languages: o.languages.clone(),
+            allow_empty: o.allow_empty,
+            diff_options: json::to_string(&o.diff),
+            title: o.title.clone(),
+            locale,
+        })
+    }
+}
+
+struct CachedDiff {
+    key: CacheKey,
+    result: DiffResult,
+    title: String,
+    messages: Vec<String>,
+}
+
+#[derive(Default)]
+struct DiffCache {
+    // Oldest first. The stdio loop handles one request at a time.
+    entries: Vec<CachedDiff>,
+}
+
+impl DiffCache {
+    fn render<T>(
+        &mut self,
+        options: &DiffCommandOptions,
+        io: &mut Capture<'_>,
+        render: impl FnOnce(&DiffResult, &str, Locale) -> CliResult<T>,
+    ) -> CliResult<T> {
+        let ctx = OutputContext::new(io, &options.common);
+        let key = CacheKey::new(options, ctx.locale, io);
+        if let Some(key) = &key
+            && let Some(index) = self.entries.iter().position(|entry| entry.key == *key)
+        {
+            let entry = &self.entries[index];
+            io.stderr = entry.messages.join("\n");
+            let output = render(&entry.result, &entry.title, ctx.locale)?;
+            self.entries[index..].rotate_left(1);
+            return Ok(output);
+        }
+        let run = read_and_diff(options, &ctx, io)?;
+        let output = render(&run.result, &run.title, ctx.locale)?;
+        if let Some(key) = key {
+            let entry = CachedDiff {
+                key,
+                result: run.result,
+                title: run.title,
+                messages: io.messages(),
+            };
+            if self.entries.len() == CACHE_SLOTS {
+                self.entries.remove(0);
+            }
+            self.entries.push(entry);
+        }
+        Ok(output)
+    }
+}
+
 fn diff_graphs(
-    options: &crate::args::DiffCommandOptions,
+    diff: &DiffResult,
+    title: &str,
+    locale: Locale,
+    options: &DiffCommandOptions,
     hunk_limit: usize,
-    io: &mut Capture<'_>,
 ) -> CliResult<(Vec<String>, Object)> {
-    let ctx = OutputContext::new(io, &options.common);
-    let run = read_and_diff(options, &ctx, io)?;
     let generator = format!("kgdiff {VERSION}");
-    let mut markdown = MarkdownOptions::new(ctx.locale, &run.title, &generator);
+    let mut markdown = MarkdownOptions::new(locale, title, &generator);
     markdown.watch = options.watch_attrs.as_deref();
     markdown.hunk_limit = hunk_limit;
-    let text = render_markdown(&run.result, &markdown)?;
-    let total = run.result.hunks.len();
+    let text = render_markdown(diff, &markdown)?;
+    let total = diff.hunks().len();
     let listed = if hunk_limit == 0 {
         total
     } else {
         total.min(hunk_limit)
     };
     let structured = object([
-        ("identical", run.result.stats.identical.into()),
+        ("identical", diff.stats.identical.into()),
         (
             "hunks",
             Value::Object(object([
@@ -931,31 +1092,28 @@ fn diff_graphs(
                 ("omitted", (total - listed).into()),
             ])),
         ),
-        ("stats", run.result.stats.to_value()),
+        ("stats", diff.stats.to_value()),
     ]);
     // The second block becomes the serialized structured content.
     Ok((vec![text, String::new()], structured))
 }
 
 fn list_changes(
-    options: &crate::args::DiffCommandOptions,
+    diff: &DiffResult,
+    locale: Locale,
     (offset, limit): (usize, usize),
     filter: &HunkFilter,
-    io: &mut Capture<'_>,
 ) -> CliResult<(Vec<String>, Object)> {
-    let ctx = OutputContext::new(io, &options.common);
-    let run = read_and_diff(options, &ctx, io)?;
-    let diff = &run.result;
     let mut total = 0;
     let mut lines = Vec::new();
     let mut hunks = Vec::new();
     // Count every match, but only format and retain the requested page.
-    for hunk in diff.hunks.iter().filter(|h| filter.matches(h)) {
+    for hunk in diff.hunks().iter().filter(|h| filter.matches(h)) {
         total += 1;
         if total <= offset || hunks.len() == limit {
             continue;
         }
-        let (title, subtitle) = format_hunk(hunk, diff, ctx.locale)?;
+        let (title, subtitle) = format_hunk(hunk, diff, locale)?;
         lines.push(if subtitle.is_empty() {
             format!("- {title} ({})", hunk.id)
         } else {
@@ -978,16 +1136,16 @@ fn list_changes(
     let start = offset.min(total);
     let end = start + hunks.len();
     let next = (end < total).then_some(end);
-    let mut text = if diff.hunks.is_empty() {
+    let mut text = if diff.hunks().is_empty() {
         "The graphs are the same: no hunks.".to_owned()
     } else if total == 0 {
         "No hunks match the filters.".to_owned()
-    } else if start == end && total < diff.hunks.len() {
+    } else if start == end && total < diff.hunks().len() {
         format!("No hunks from offset {offset}: {total} matched the filters.")
     } else if start == end {
         format!("No hunks from offset {offset}: the diff has {total}.")
     } else {
-        let heading = if total < diff.hunks.len() {
+        let heading = if total < diff.hunks().len() {
             "Matching hunks"
         } else {
             "Hunks"
@@ -1019,7 +1177,7 @@ fn write_report(
 ) -> CliResult<(Vec<String>, Object)> {
     run_diff_with_match_hint(options, io, r#"match: "similarity""#)?;
     let output = options.html.as_deref().unwrap_or_default();
-    let path = resolve_path(io, output);
+    let path = resolve_path(io, output)?;
     let text = format!("Wrote the report to {path}.");
     let structured = object([("path", path.into())]);
     Ok((vec![text, String::new()], structured))
@@ -1048,11 +1206,11 @@ impl Capture<'_> {
     }
 
     /// The index and bytes of the text served at `path`, if one is.
-    fn text(&self, path: &str) -> Option<(usize, &[u8])> {
+    fn text(&self, path: &Path) -> Option<(usize, &[u8])> {
         self.texts
             .iter()
             .enumerate()
-            .find(|(_, (at, _))| at == path)
+            .find(|(_, (at, _))| Path::new(at) == path)
             .map(|(i, (_, bytes))| (i, bytes.as_slice()))
     }
 }
@@ -1074,34 +1232,35 @@ impl CliIo for Capture<'_> {
             "stdin carries the MCP protocol",
         )))
     }
-    fn read_file(&mut self, path: &str) -> std::io::Result<Vec<u8>> {
+    fn read_file(&mut self, path: &Path) -> std::io::Result<Vec<u8>> {
         if let Some((_, bytes)) = self.text(path) {
             return Ok(bytes.to_vec());
         }
         self.inner.read_file(path)
     }
-    fn write_file(&mut self, path: &str, data: &[u8]) -> std::io::Result<()> {
+    fn write_file(&mut self, path: &Path, data: &[u8]) -> std::io::Result<()> {
         self.inner.write_file(path, data)
     }
     /// A text's size is what the input size limit checks; its identity is one no file has, so
     /// that an output of the same name is refused as one of the inputs.
-    fn stat(&mut self, path: &str) -> std::io::Result<Option<FileStat>> {
+    fn stat(&mut self, path: &Path) -> std::io::Result<Option<FileStat>> {
         if let Some((index, bytes)) = self.text(path) {
             return Ok(Some(FileStat {
                 dev: u64::MAX,
+                modified: None,
                 ino: u64::try_from(index).unwrap_or(u64::MAX),
                 size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
             }));
         }
         self.inner.stat(path)
     }
-    fn realpath(&mut self, path: &str) -> std::io::Result<String> {
+    fn realpath(&mut self, path: &Path) -> std::io::Result<PathBuf> {
         if self.text(path).is_some() {
             return Ok(path.to_owned());
         }
         self.inner.realpath(path)
     }
-    fn cwd(&self) -> String {
+    fn cwd(&self) -> PathBuf {
         self.inner.cwd()
     }
     fn is_tty(&self) -> bool {
@@ -1113,19 +1272,19 @@ impl CliIo for Capture<'_> {
     fn stdin_is_tty(&self) -> bool {
         false
     }
-    fn columns(&self) -> Option<f64> {
+    fn columns(&self) -> Option<usize> {
         None
     }
     fn runtime(&self) -> Option<String> {
         self.inner.runtime()
     }
-    fn now(&mut self) -> std::io::Result<String> {
+    fn now(&mut self) -> std::io::Result<SystemTime> {
         self.inner.now()
     }
-    fn make_temp_dir(&mut self) -> std::io::Result<String> {
+    fn make_temp_dir(&mut self) -> std::io::Result<PathBuf> {
         self.inner.make_temp_dir()
     }
-    fn open_file(&mut self, _path: &str) -> std::io::Result<()> {
+    fn open_file(&mut self, _path: &Path) -> std::io::Result<()> {
         Err(std::io::Error::other("kgdiff mcp opens nothing"))
     }
     fn viewer_bundle(

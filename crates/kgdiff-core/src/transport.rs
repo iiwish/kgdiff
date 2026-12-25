@@ -101,23 +101,23 @@ pub fn diff_to_json(result: &DiffResult) -> Value {
     out.insert("options", result.options.to_value());
     out.insert(
         "nodes",
-        Value::Array(result.nodes.iter().map(union_node_to_json).collect()),
+        Value::Array(result.nodes().iter().map(union_node_to_json).collect()),
     );
     out.insert(
         "edges",
-        Value::Array(result.edges.iter().map(union_edge_to_json).collect()),
+        Value::Array(result.edges().iter().map(union_edge_to_json).collect()),
     );
     out.insert(
         "hunks",
-        Value::Array(result.hunks.iter().map(|h| h.to_value()).collect()),
+        Value::Array(result.hunks().iter().map(|h| h.to_value()).collect()),
     );
     out.insert(
         "matches",
-        Value::Array(result.matches.iter().map(|m| m.to_value()).collect()),
+        Value::Array(result.matches().iter().map(|m| m.to_value()).collect()),
     );
     out.insert(
         "suggestions",
-        Value::Array(result.suggestions.iter().map(|s| s.to_value()).collect()),
+        Value::Array(result.suggestions().iter().map(|s| s.to_value()).collect()),
     );
     out.insert("delta", result.delta.to_value());
     out.insert("stats", result.stats.to_value());

@@ -23,7 +23,7 @@ fn zoo() -> MemoryIo {
     io().file("before.json", BEFORE).file("after.json", AFTER)
 }
 
-fn tty(mut io: MemoryIo, columns: Option<f64>) -> MemoryIo {
+fn tty(mut io: MemoryIo, columns: Option<usize>) -> MemoryIo {
     io.is_tty = true;
     io.columns = columns;
     io
@@ -146,13 +146,10 @@ fn keeps_every_line_within_the_terminal_width_cjk_included() {
     for columns in [50, 64, 80, 132] {
         let r = run_with(
             &d.argv(&["--locale", "zh-CN"]),
-            tty(io().var("NO_COLOR", "1"), Some(f64::from(columns))),
+            tty(io().var("NO_COLOR", "1"), Some(columns)),
         );
         for line in r.stdout.split('\n') {
-            assert!(
-                string_width(line) <= usize::try_from(columns.min(120)).unwrap(),
-                "{line}"
-            );
+            assert!(string_width(line) <= columns.min(120), "{line}");
         }
     }
 }
@@ -1211,7 +1208,7 @@ fn has_a_help_page_for_apply() {
 
 #[test]
 fn wraps_help_on_narrow_terminals_and_colors_it_on_a_tty() {
-    let r = run_with(&["--help"], tty(io(), Some(50.0)));
+    let r = run_with(&["--help"], tty(io(), Some(50)));
     assert!(r.stdout.contains(ESC));
     for line in strip_ansi(&r.stdout).split('\n') {
         assert!(string_width(line) <= 50, "{line}");
@@ -1724,7 +1721,7 @@ fn truncates_very_long_labels_to_the_terminal_width() {
                     format!("{{\"nodes\":[{{\"id\":\"x\",\"label\":\"{long}\"}}],\"edges\":[]}}"),
                 )
                 .var("NO_COLOR", "1"),
-            Some(70.0),
+            Some(70),
         ),
     );
     for line in r.stdout.split('\n') {
@@ -1899,4 +1896,92 @@ fn generated_id_hint_requires_ten_pairs_and_no_equal_ids() {
             r.stdout
         );
     }
+}
+
+#[test]
+fn adjacent_unsafe_integer_ids_are_distinct() {
+    let graph = r#"{"nodes":[{"id":9007199254740992},{"id":9007199254740993}],"edges":[]}"#;
+    let r = run(
+        &["a.json", "b.json"],
+        &[("a.json", graph), ("b.json", graph)],
+    );
+    assert_eq!(r.code, 0);
+    assert_eq!(r.stderr, "");
+    assert!(r.stdout.contains("2 nodes"), "{}", r.stdout);
+}
+
+#[test]
+fn applied_id_graph_keeps_parallel_copies_and_conflicts_require_an_override() {
+    let empty = r#"{"format":"kgdiff.graph","version":1,"nodes":[{"id":"a"}],"edges":[]}"#;
+    let copies = r#"{"nodes":[{"id":"a"}],"edges":[{"id":"x","source":"a","target":"a"},{"id":"y","source":"a","target":"a"}]}"#;
+    let files = [("a.json", empty), ("b.json", copies)];
+    let made = run(
+        &["a.json", "b.json", "--edge-identity=id", "--delta"],
+        &files,
+    );
+    assert_eq!(made.code, 0, "{}", made.stderr);
+    let applied = run(
+        &["apply", "a.json", "d.json"],
+        &[("a.json", empty), ("d.json", &made.stdout)],
+    );
+    assert_eq!(applied.code, 0, "{}", applied.stderr);
+    assert!(
+        applied.stdout.contains(r#""edgeIdentity":"id""#),
+        "{}",
+        applied.stdout
+    );
+    let again = run(
+        &["a.json", "out.json", "--delta"],
+        &[("a.json", empty), ("out.json", &applied.stdout)],
+    );
+    assert_eq!(again.stderr, "");
+    assert_eq!(again.stdout, made.stdout);
+    let explicit = empty.replace(
+        r#""version":1"#,
+        r#""version":1,"edgeIdentity":"structure""#,
+    );
+    let pair = [
+        ("out.json", applied.stdout.as_str()),
+        ("other.json", explicit.as_str()),
+    ];
+    let conflict = run(&["out.json", "other.json"], &pair);
+    assert_eq!(conflict.code, 2, "{}", conflict.stderr);
+    assert!(conflict.stderr.contains("--edge-identity"));
+    assert_eq!(
+        run(&["out.json", "other.json", "--edge-identity=id"], &pair).code,
+        0
+    );
+    let legacy = run(&["a.json", "a.json", "--delta"], &files);
+    assert_eq!(
+        parse_json(&legacy.stdout)
+            .get("edgeIdentity")
+            .and_then(Value::as_str),
+        Some("structure")
+    );
+}
+
+#[test]
+fn direction_changes_round_trip_and_an_old_undirected_base_is_rejected() {
+    let directed = r#"<graphml><graph edgedefault="directed"><node id="a"/><node id="b"/><edge source="a" target="b"/></graph></graphml>"#;
+    let undirected = directed.replace("directed", "undirected");
+    let files = || {
+        io().file("a.graphml", directed)
+            .file("b.graphml", undirected.as_str())
+    };
+    let d = delta_of(files(), "a.graphml", "b.graphml", "d.json");
+    let delta = kgdiff_core::Delta::from_value(&parse_json(&d)).unwrap();
+    assert!(!delta.ops.is_empty());
+    let inverse = json::to_string(&kgdiff_core::invert_delta(&delta).to_value());
+    for (base, patch) in [("a.graphml", &d), ("b.graphml", &inverse)] {
+        let out = run_with(
+            &["apply", base, "d.json", "--verify-target"],
+            files().file("d.json", patch.as_str()),
+        );
+        assert_eq!(out.code, 0, "{}", out.stderr);
+    }
+    // 0.12's undirected base had ordered ends and no direction attribute.
+    let old = run_with(&["apply", "b.graphml", "d.json"], files().file("d.json", d));
+    assert_eq!(old.code, 2);
+    assert!(old.stderr.contains("not the base"));
+    assert!(old.stdout.is_empty());
 }

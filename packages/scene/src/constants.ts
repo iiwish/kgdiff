@@ -63,7 +63,7 @@ export const LOD = {
   smallNeutralLabel: 0.25,
   edgeLabel: 1.1,
   badge: 1.2,
-  /** Renderers draw arrowheads on edges with `arrow: false` from this zoom on. */
+  /** Renderers draw neutral arrowheads on edges with `arrow: true` from this zoom on. */
   arrow: 1.2,
 } as const;
 

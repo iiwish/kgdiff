@@ -82,7 +82,7 @@ run (`--json /dev/null --delta /dev/null`, or `--json NUL --delta NUL` on Window
 | `--before-format`, `--after-format` | Per-side override                                                                                                     |
 | `--match <strategy>`                | `id`, `auto` (default), `similarity`                                                                                  |
 | `--threshold <n>`                   | Similarity acceptance threshold (default 0.82)                                                                        |
-| `--edge-identity <mode>`            | `structure` (default) or `id`                                                                                         |
+| `--edge-identity <mode>`            | `structure` or `id`. Overrides the files’ declaration (fallback `structure`).                                         |
 | `--hierarchy <predicate>`           | Hierarchy predicate (repeatable); replaces the defaults when given                                                    |
 | `--ignore-attr <key>`               | Ignore an attribute when comparing (repeatable)                                                                       |
 | `--no-merges`, `--no-splits`        | Disable merge / split detection                                                                                       |
@@ -190,8 +190,8 @@ combination of `kind`, `phase` and `node`, then returns up to `limit` matches fr
 each with its title and the delta ops it points to; and
 `write_report` writes the report of `-o` and returns its path. All take `before` and `after` as
 file paths, or the graphs as text in `before_text` and `after_text` (with a format), and the
-options `format`, `before_format`, `after_format`, `match`, `threshold`, `hierarchy` and
-`ignore_attrs`, with the values of the flags of the same name. Relative paths resolve against the server's working directory, `KGDIFF_MAX_INPUT` applies,
+options `format`, `before_format`, `after_format`, `match`, `threshold`, `hierarchy`,
+`edge_identity` and `ignore_attrs`, with the values of the flags of the same name. Relative paths resolve against the server's working directory, `KGDIFF_MAX_INPUT` applies,
 and nothing is fetched from the network. Setup for Claude Code and other clients:
 [Review an agent's graph edits](guide/agent-review.md).
 

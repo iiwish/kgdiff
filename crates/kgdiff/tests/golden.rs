@@ -68,7 +68,7 @@ fn matches_the_snapshots() {
         // In a narrow terminal (64 columns, colour off).
         let mut narrow = io().var("NO_COLOR", "1");
         narrow.is_tty = true;
-        narrow.columns = Some(64.0);
+        narrow.columns = Some(64);
         let r = run_with(&d.argv(&["--locale", locale]), narrow);
         if !matches(&format!("{id}.summary.64.txt"), &r.stdout) {
             failures.push(format!("{id}.summary.64"));

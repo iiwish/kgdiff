@@ -15,7 +15,7 @@ use crate::js::{self, JsStr, Lookup, Object, Value, json};
 use crate::model::{
     Attrs, EdgeIdentity, EdgeKey, GraphIssue, GraphIssueCode, Id, KGEdge, KGNode, KGraph, Point,
 };
-use crate::options::{DanglingEdges, NormalizeOptions};
+use crate::options::{DanglingEdges, NormalizeOptions, resolve_edge_identity};
 use crate::text::{nfc_str, predicate_label, raw_predicate_label};
 use crate::util::sorted_unique;
 
@@ -81,6 +81,8 @@ fn check_format(input: &Object) -> Result<()> {
             version.cloned().unwrap_or(Value::Null),
         )])));
     }
+    // Validate the declaration. The caller's options still select the identity.
+    resolve_edge_identity(input.get("edgeIdentity"), EdgeIdentity::Structure)?;
     Ok(())
 }
 
@@ -467,8 +469,7 @@ pub fn normalize_input(input: GraphInput, options: NormalizeOptions) -> Result<K
     Ok(builder.finish(input.meta))
 }
 
-/// [`normalize`] of a graph given as JSON text: the graph `normalize(&json::parse(text)?, …)`
-/// gives. The elements of `nodes` and then `edges` go to the graph as they are read, so that the
+/// [`normalize`] of graph JSON, preserving unsafe integer literals as text. The elements of `nodes` and then `edges` go to the graph as they are read, so that the
 /// whole text never exists as a tree of values, unless the document needs one (the arrays in the
 /// other order or repeated, or the text or the graph at fault, to report it).
 ///
@@ -479,7 +480,10 @@ pub fn normalize_json(text: &str, options: NormalizeOptions) -> Result<KGraph> {
     if let Some(graph) = stream_graph(text, options) {
         return Ok(graph);
     }
-    let input = json::parse(text).map_err(|e| fail(format!("The graph is not JSON: {e}")))?;
+    let input = json::Parser::new(text)
+        .big_integers_as_text(true)
+        .parse()
+        .map_err(|e| fail(format!("The graph is not JSON: {e}")))?;
     normalize(&input, options)
 }
 
@@ -488,10 +492,12 @@ pub fn normalize_json(text: &str, options: NormalizeOptions) -> Result<KGraph> {
 fn stream_graph(text: &str, options: NormalizeOptions) -> Option<KGraph> {
     let mut shared = Shared::default();
     let mut builder = GraphBuilder::new(options, TextForm::Input, &mut shared, 0, 0);
-    let rest = json::Parser::new(text).stream_graph(&mut |section, item| match section {
-        json::GraphSection::Nodes => builder.read_node(&item).is_ok(),
-        json::GraphSection::Edges => builder.read_edge(&item).is_ok(),
-    })?;
+    let rest = json::Parser::new(text)
+        .big_integers_as_text(true)
+        .stream_graph(&mut |section, item| match section {
+            json::GraphSection::Nodes => builder.read_node(&item).is_ok(),
+            json::GraphSection::Edges => builder.read_edge(&item).is_ok(),
+        })?;
     check_format(&rest).ok()?;
     let meta = rest.get("meta").and_then(Value::as_object).cloned();
     Some(builder.finish(meta.unwrap_or_default()))

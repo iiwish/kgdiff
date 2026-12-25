@@ -16,9 +16,8 @@
  * Every recorded document also validates against its JSON Schema in `packages/core/schema/`,
  * and so does the report payload: `report.json` with the packed diff it was recorded without.
  *
- * It imports only the read path (`tests/read-path.ts`, `keep`, through the packages' entries),
- * never the compute code. Whether the corpus is up to date with the Rust
- * implementation is checked by `cargo xtask conformance --check` and `cargo test`.
+ * This checks the read path and the graph text serializer without loading the Wasm engine.
+ * `cargo xtask conformance --check` and `cargo test` check the corpus against Rust.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -47,6 +46,7 @@ import {
 import { estimateLabelWidth, nodeRadius } from '@kgdiff/layout';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
+import { stringifyGraph } from '../packages/compute/src/graph-text.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const REPO = join(ROOT, '..');
@@ -69,6 +69,8 @@ const readText = (path: string): string => readFileSync(join(ROOT, path), 'utf8'
 const readJson = <T = unknown>(path: string): T => JSON.parse(readText(path)) as T;
 /** What kgdiff writes: compact JSON and a newline. */
 const compact = (value: unknown): string => `${JSON.stringify(value)}\n`;
+
+const graphLine = (value: unknown): string => `${stringifyGraph(value)}\n`;
 
 const SCHEMA_BASE = 'https://cdn.jsdelivr.net/npm/@kgdiff/core/schema/';
 const ajv = new Ajv2020({ allErrors: true, strict: true, strictTypes: true });
@@ -155,8 +157,8 @@ describe('the TypeScript read path against the conformance corpus', () => {
         before: normalize(c.parsed('before'), { edgeIdentity: c.edgeIdentity }),
         after: normalize(c.parsed('after'), { edgeIdentity: c.edgeIdentity }),
       };
-      expectFile(compact(graphToJSON(graphs.before)), c.file('expected/graph.before.json'));
-      expectFile(compact(graphToJSON(graphs.after)), c.file('expected/graph.after.json'));
+      expectFile(graphLine(graphToJSON(graphs.before)), c.file('expected/graph.before.json'));
+      expectFile(graphLine(graphToJSON(graphs.after)), c.file('expected/graph.after.json'));
       expect({ before: graphs.before.issues, after: graphs.after.issues }).toEqual(
         readJson(c.file('expected/issues.json')),
       );
@@ -190,7 +192,7 @@ describe('the TypeScript read path against the conformance corpus', () => {
         if (Object.keys(meta).length > 0) applied.meta = meta;
         else delete applied.meta;
       }
-      expectFile(compact(applied), c.file('expected/apply.json'));
+      expectFile(graphLine(applied), c.file('expected/apply.json'));
       // And the inverse takes the after graph back to the before graph.
       const after = normalize(c.parsed('after'), { edgeIdentity: c.delta.edgeIdentity });
       expect(hashGraph(applyDelta(after, inverse))).toBe(

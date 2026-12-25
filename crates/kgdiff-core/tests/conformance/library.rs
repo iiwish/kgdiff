@@ -191,14 +191,20 @@ fn line(value: &Value) -> Vec<u8> {
     text.into_bytes()
 }
 
+fn graph_line(value: &Value) -> Vec<u8> {
+    let mut text = json::graph_string(value, false);
+    text.push('\n');
+    text.into_bytes()
+}
+
 pub fn graph_before(case: &Case) -> Result<Vec<u8>, String> {
     let [before, _] = graphs(case)?;
-    Ok(line(&graph_to_json(&before)))
+    Ok(graph_line(&graph_to_json(&before)))
 }
 
 pub fn graph_after(case: &Case) -> Result<Vec<u8>, String> {
     let [_, after] = graphs(case)?;
-    Ok(line(&graph_to_json(&after)))
+    Ok(graph_line(&graph_to_json(&after)))
 }
 
 // ─── The other ways into a graph (RFC 0003, part 3) ─────────────────────────
@@ -309,7 +315,7 @@ fn outcome(graph: &kgdiff_core::Result<KGraph>) -> String {
     match graph {
         Ok(graph) => format!(
             "{}\n{}\n{}",
-            json::to_string(&graph_to_json(graph)),
+            json::graph_string(&graph_to_json(graph), false),
             hash_graph(graph),
             json::to_string(&Value::Array(
                 graph.issues().iter().map(|i| i.to_value()).collect()
@@ -332,7 +338,7 @@ fn every_way(case: &Case, side: &str) -> Result<Vec<u8>, String> {
     let graph = graph_of(case, side)?;
     let reference = normalize(&graph, options);
     let expected = outcome(&reference);
-    let text = outcome(&normalize_json(&json::to_string(&graph), options));
+    let text = outcome(&normalize_json(&json::graph_string(&graph, false), options));
     if text != expected {
         return Err(format!("normalize_json({side}) differs from normalize"));
     }
@@ -347,7 +353,7 @@ fn every_way(case: &Case, side: &str) -> Result<Vec<u8>, String> {
         return Err(format!("normalize_input({side}) differs from normalize"));
     }
     let graph = reference.map_err(|e| format!("normalize({side}): {} {}", e.code, e.message))?;
-    Ok(line(&graph_to_json(&graph)))
+    Ok(graph_line(&graph_to_json(&graph)))
 }
 
 pub fn input_before(case: &Case) -> Result<Vec<u8>, String> {
@@ -427,7 +433,7 @@ pub fn titles(case: &Case) -> Result<Vec<u8>, String> {
     let mut out = Object::new();
     for locale in [kgdiff_core::Locale::En, kgdiff_core::Locale::ZhCn] {
         let mut list = Vec::new();
-        for hunk in &result.hunks {
+        for hunk in result.hunks() {
             let (title, subtitle) =
                 kgdiff_core::format_hunk(hunk, &result, locale).map_err(|e| e.message)?;
             let mut entry = Object::new();
@@ -475,5 +481,5 @@ pub fn apply(case: &Case) -> Result<Vec<u8>, String> {
             out.remove("meta");
         }
     }
-    Ok(line(&Value::Object(out)))
+    Ok(graph_line(&Value::Object(out)))
 }

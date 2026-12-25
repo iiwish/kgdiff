@@ -63,7 +63,7 @@ kgdiff --help | --version | help [apply|completion|mcp]
 | `--before-format`、`--after-format` | 单独指定某一侧                                                                                                |
 | `--match <strategy>`                | `id`、`auto`（默认）、`similarity`                                                                            |
 | `--threshold <n>`                   | 相似度匹配的接受阈值（默认 0.82）                                                                             |
-| `--edge-identity <mode>`            | `structure`（默认）或 `id`                                                                                    |
+| `--edge-identity <mode>`            | `structure` 或 `id`，覆盖文件声明，未声明时默认 `structure`                                                   |
 | `--hierarchy <predicate>`           | 层级谓词（可重复）；指定后替换默认值                                                                          |
 | `--ignore-attr <key>`               | 比较时忽略某个属性（可重复）                                                                                  |
 | `--no-merges`、`--no-splits`        | 关闭合并 / 拆分检测                                                                                           |
@@ -135,7 +135,7 @@ kgdiff completion fish > ~/.config/fish/completions/kgdiff.fish
 
 ### MCP 服务器（实验性）
 
-`kgdiff mcp` 在标准输入输出上提供 [Model Context Protocol](https://modelcontextprotocol.io/) 服务，让 AI Agent 审阅自己对图谱的修改。由 MCP 客户端启动；不接受参数，标准输入关闭后退出。三个工具走的都是本页的管线：`diff_graphs` 返回 `--markdown` 的 Markdown 和 `--json` 里的 `stats`，最多列出 `hunk_limit` 组变更（默认 100）；`list_changes` 可按 `kind`、`phase` 和 `node` 的任意组合筛选 `--json` 里的 `hunks`，再从匹配结果的 `offset` 起返回最多 `limit` 组变更，每组带上标题和它指向的增量操作；`write_report` 写出 `-o` 的报告并返回路径。三者都以文件路径接受 `before` 和 `after`，或者在 `before_text` 和 `after_text` 里以文本接受图谱（需给出格式），以及 `format`、`before_format`、`after_format`、`match`、`threshold`、`hierarchy`、`ignore_attrs` 几个选项，取值与同名的命令行选项相同。相对路径按服务器的工作目录解析，`KGDIFF_MAX_INPUT` 照样生效，不访问网络。Claude Code 等客户端的配置见[审阅 Agent 对图谱的修改](guide/agent-review.md)。
+`kgdiff mcp` 在标准输入输出上提供 [Model Context Protocol](https://modelcontextprotocol.io/) 服务，让 AI Agent 审阅自己对图谱的修改。由 MCP 客户端启动；不接受参数，标准输入关闭后退出。三个工具走的都是本页的管线：`diff_graphs` 返回 `--markdown` 的 Markdown 和 `--json` 里的 `stats`，最多列出 `hunk_limit` 组变更（默认 100）；`list_changes` 可按 `kind`、`phase` 和 `node` 的任意组合筛选 `--json` 里的 `hunks`，再从匹配结果的 `offset` 起返回最多 `limit` 组变更，每组带上标题和它指向的增量操作；`write_report` 写出 `-o` 的报告并返回路径。三者都以文件路径接受 `before` 和 `after`，或者在 `before_text` 和 `after_text` 里以文本接受图谱（需给出格式），以及 `format`、`before_format`、`after_format`、`match`、`threshold`、`hierarchy`、`edge_identity`、`ignore_attrs` 几个选项，取值与同名的命令行选项相同。相对路径按服务器的工作目录解析，`KGDIFF_MAX_INPUT` 照样生效，不访问网络。Claude Code 等客户端的配置见[审阅 Agent 对图谱的修改](guide/agent-review.md)。
 
 ## 终端摘要
 

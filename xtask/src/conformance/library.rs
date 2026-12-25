@@ -143,17 +143,16 @@ pub fn compute(def: &Definition, inputs: [&[u8]; 2]) -> Result<Library, String> 
         );
         hash_record.insert(side, hash.as_str());
     }
+    let graph_line = |graph| {
+        let mut text = js::json::graph_string(&graph_to_json(graph), false);
+        text.push('\n');
+        text
+    };
     let files = vec![
         ("expected/parse.before.json", pretty(&parsed[0].to_value())),
         ("expected/parse.after.json", pretty(&parsed[1].to_value())),
-        (
-            "expected/graph.before.json",
-            compact(&graph_to_json(&result.before)),
-        ),
-        (
-            "expected/graph.after.json",
-            compact(&graph_to_json(&result.after)),
-        ),
+        ("expected/graph.before.json", graph_line(&result.before)),
+        ("expected/graph.after.json", graph_line(&result.after)),
         ("expected/issues.json", pretty(&Value::Object(issues))),
         ("expected/hashes.json", pretty(&Value::Object(hash_record))),
         ("expected/diff.json", diff_text.clone()),
@@ -185,7 +184,7 @@ fn titles(result: &DiffResult) -> Result<Value, String> {
     let mut out = Object::new();
     for locale in [Locale::En, Locale::ZhCn] {
         let mut list = Vec::new();
-        for hunk in &result.hunks {
+        for hunk in result.hunks() {
             let (title, subtitle) = format_hunk(hunk, result, locale).map_err(|e| e.message)?;
             let mut entry = Object::new();
             entry.insert("id", &hunk.id);

@@ -308,7 +308,7 @@ pub fn render_markdown(
         } else {
             ""
         };
-        for (phase, hunks) in group_by_phase(&diff.hunks) {
+        for (phase, hunks) in group_by_phase(diff.hunks()) {
             if budget == 0 {
                 break;
             }
@@ -394,7 +394,7 @@ fn review_first_section(
     let keys: Vec<&String> = watched.iter().flat_map(|(_, list)| list).collect();
     let order: Vec<String> = watch.iter().filter(|k| keys.contains(k)).cloned().collect();
     let labels = watch_labels(&order, m);
-    let flagged: Vec<&Hunk> = group_by_phase(&diff.hunks)
+    let flagged: Vec<&Hunk> = group_by_phase(diff.hunks())
         .into_iter()
         .flat_map(|(_, hunks)| hunks)
         .filter(|h| watched_of(watched, &h.id).is_some())

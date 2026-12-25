@@ -17,6 +17,7 @@
       "const": 1,
       "description": "Version of the format (not of the graph: that is meta.version). Readers reject versions they do not support."
     },
+    "edgeIdentity": { "enum": ["structure", "id"] },
     "meta": { "$ref": "#/$defs/meta" },
     "nodes": {
       "type": "array",
@@ -30,6 +31,7 @@
   "required": ["nodes"],
   "dependentRequired": {
     "format": ["version"],
+    "edgeIdentity": ["format", "version"],
     "version": ["format"]
   },
   "additionalProperties": false,

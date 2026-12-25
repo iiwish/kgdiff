@@ -13,8 +13,8 @@ use kgdiff_core::{ErrorCode, KgdiffError};
 
 use crate::shared::{
     AttrBag, EdgeFields, MAX_NESTING, NodeFields, Position, Warnings, compare_strings,
-    invalid_input, invalid_input_with, line_column_details, make_edge, make_meta, make_node,
-    plural, sort_edges, sort_nodes, strip_bom, to_attr_value,
+    direction_conflict, invalid_input, invalid_input_with, line_column_details, make_edge,
+    make_meta, make_node, plural, sort_edges, sort_nodes, strip_bom, to_attr_value,
 };
 use crate::{JsonDialect, JsonFields, ParseWarningCode};
 
@@ -66,7 +66,7 @@ pub fn parse_deep_json(text: &str) -> Result<Value, JsonTextError> {
         Err(error) => {
             let deep_or_lone = !matches!(error.kind, json::ErrorKind::Expected(_));
             match validate(text) {
-                Validation::Valid if deep_or_lone => parse_shallow(text),
+                Validation::Valid if deep_or_lone => parse_shallow(text, false),
                 Validation::Lone { at, escape } => Err(JsonTextError::LoneSurrogate {
                     offset: js::utf16_len(&text[..at]),
                     reason: lone_reason(&escape),
@@ -84,9 +84,13 @@ pub fn parse_deep_json(text: &str) -> Result<Value, JsonTextError> {
 /// `parseJsonText`: `JSON.parse` after a byte order mark, with line and column in the
 /// `invalid-input` error, worded as kgdiff's locator words it; a lone surrogate escape is an
 /// error too (RFC 0002, D-2).
-pub fn parse_json_text(text: &str) -> Result<Value, KgdiffError> {
+pub fn parse_json_text(text: &str, big: bool) -> Result<Value, KgdiffError> {
     let source = strip_bom(text);
-    let error = match json::Parser::new(source).max_depth(MAX_NESTING).parse() {
+    let error = match json::Parser::new(source)
+        .big_integers_as_text(big)
+        .max_depth(MAX_NESTING)
+        .parse()
+    {
         Ok(value) => return Ok(value),
         Err(error) => error,
     };
@@ -99,7 +103,7 @@ pub fn parse_json_text(text: &str) -> Result<Value, KgdiffError> {
         json::ErrorKind::TooDeep(_) => match validate(source) {
             // `JSON.parse` reads any depth: values this deep fail where they are read.
             Validation::Valid => {
-                return parse_shallow(source).map_err(|_| invalid_input("Invalid JSON."));
+                return parse_shallow(source, big).map_err(|_| invalid_input("Invalid JSON."));
             }
             Validation::Lone { at, escape } => (js::utf16_len(&source[..at]), lone_reason(&escape)),
             Validation::Invalid => (
@@ -323,7 +327,7 @@ fn string(
 
 /// Parses valid JSON deeper than the reader's limit: containers below [`KEPT_NESTING`] become
 /// `[]` (nothing reads that deep without failing first).
-fn parse_shallow(text: &str) -> Result<Value, JsonTextError> {
+fn parse_shallow(text: &str, big: bool) -> Result<Value, JsonTextError> {
     let b = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut depth = 0usize;
@@ -379,6 +383,7 @@ fn parse_shallow(text: &str) -> Result<Value, JsonTextError> {
     }
     out.push_str(&text[last..]);
     json::Parser::new(&out)
+        .big_integers_as_text(big)
         .max_depth(KEPT_NESTING + 1)
         .parse()
         .map_err(|e| JsonTextError::Syntax {
@@ -946,8 +951,15 @@ fn as_record(value: Option<&Value>) -> Option<Object> {
 }
 
 const LABEL_KEYS: &[&str] = &["label", "name", "title"];
-const TYPE_KEYS: &[&str] = &["type", "types", "category", "labels"];
-const VIS_TYPE_KEYS: &[&str] = &["type", "types", "category", "labels", "group"];
+const TYPE_KEYS: &[&str] = &["type", "types", "category", "labels", "entity_type"];
+const VIS_TYPE_KEYS: &[&str] = &[
+    "type",
+    "types",
+    "category",
+    "labels",
+    "entity_type",
+    "group",
+];
 const ALIAS_KEYS: &[&str] = &["aliases", "synonyms"];
 /// `interaction` is Cytoscape's (desktop) name for the relation type.
 const PREDICATE_KEYS: &[&str] = &["predicate", "relation", "rel", "type", "interaction"];
@@ -958,6 +970,8 @@ struct JsonMapper<'a, 'w> {
     warnings: &'w mut Warnings,
     ignored: Ignored,
     extra_edges: Vec<Object>,
+    undirected: Option<bool>,
+    multigraph: bool,
     /// d3 only: node ids by array index, for links that reference nodes by index.
     ids_by_index: Vec<Option<String>>,
     id_set: IndexSet<String>,
@@ -985,7 +999,19 @@ pub fn parse_json_from(
     source: Option<&'static str>,
 ) -> Result<JsonParseOutput, KgdiffError> {
     let shape = detect_shape(data)?;
+    // Marked documents carry ordinary attributes and already have their final endpoints.
+    let root = shape
+        .root
+        .filter(|r| r.get("format").and_then(Value::as_str) != Some("kgdiff.graph"));
+    let undirected = if shape.dialect == JsonDialect::Graphology {
+        Some(root.and_then(|r| r.get("options")?.get("type")?.as_str()) == Some("undirected"))
+    } else {
+        root.and_then(|r| r.get("directed")?.as_bool()).map(|d| !d)
+    };
     let mut mapper = JsonMapper {
+        undirected,
+        multigraph: matches!(shape.dialect, JsonDialect::D3 | JsonDialect::Kgdiff)
+            && root.and_then(|r| r.get("multigraph")?.as_bool()) == Some(true),
         shape: &shape,
         fields,
         warnings,
@@ -1385,8 +1411,20 @@ impl<'a> JsonMapper<'a, '_> {
     fn edge(&mut self, raw: &'a Value, index: usize) -> Result<Object, KgdiffError> {
         let mut reader = self.reader(raw, false, index)?;
         let dialect = self.shape.dialect;
-        let source = self.endpoint(&mut reader, true, index)?;
-        let target = self.endpoint(&mut reader, false, index)?;
+        let mut source = self.endpoint(&mut reader, true, index)?;
+        let mut target = self.endpoint(&mut reader, false, index)?;
+        let direction = if dialect == JsonDialect::Graphology {
+            match reader.raw_value("undirected") {
+                Some(Value::Bool(value)) => Some(*value),
+                None | Some(Value::Null) => self.undirected,
+                Some(_) => {
+                    direction_conflict(self.warnings);
+                    self.undirected
+                }
+            }
+        } else {
+            self.undirected
+        };
         let id = match dialect {
             JsonDialect::Graphology => as_id(reader.raw_value("key")),
             JsonDialect::G6 => {
@@ -1399,6 +1437,17 @@ impl<'a> JsonMapper<'a, '_> {
             None => reader.first(PREDICATE_KEYS, as_id),
         };
         let label = reader.first(&["label"], as_id);
+        // A NetworkX key may already have been used by an explicit field mapping.
+        if self.multigraph
+            && !reader.consumed.contains("key")
+            && reader
+                .record
+                .get("key")
+                .is_some_and(|value| !value.is_null())
+        {
+            reader.consume("key");
+            *self.dropped.entry("key".to_owned()).or_insert(0) += 1;
+        }
         // Visualisation formats often name the relation only in `label`; kgdiff JSON never does.
         if dialect != JsonDialect::Kgdiff && predicate.is_none() {
             predicate.clone_from(&label);
@@ -1413,10 +1462,15 @@ impl<'a> JsonMapper<'a, '_> {
         } else {
             reader.rest(&mut attrs, self.warnings)?;
         }
-        if dialect == JsonDialect::Graphology
-            && reader.raw_value("undirected") == Some(&Value::Bool(true))
+        if let Some(enabled) = direction {
+            attrs.set_undirected(enabled, self.warnings);
+        }
+        // XML readers supply the flag on each link. Compare resolved IDs,
+        // including d3 indices and mapped fields, in UTF-16 code unit order.
+        if (direction == Some(true) || (self.source.is_some() && attrs.has("undirected")))
+            && compare_strings(&source, &target).is_gt()
         {
-            attrs.add("undirected", Value::Bool(true));
+            std::mem::swap(&mut source, &mut target);
         }
         self.note_dropped(&reader);
         Ok(make_edge(&EdgeFields {
@@ -1464,7 +1518,22 @@ mod tests {
     use super::*;
 
     fn error(text: &str) -> String {
-        parse_json_text(text).unwrap_err().message
+        parse_json_text(text, true).unwrap_err().message
+    }
+
+    #[test]
+    fn vis_prefers_entity_type_to_group() {
+        let data = parse_json_text(
+            r#"{"nodes":[{"id":"a","group":"team","entity_type":"person"},{"id":"b","group":"team"}],
+                "edges":[{"from":"a","to":"b"}]}"#,
+            true,
+        )
+        .unwrap();
+        let result = parse_json(&data, &JsonFields::default(), &mut Warnings::new()).unwrap();
+        assert_eq!(
+            json::to_string(result.graph.get("nodes").unwrap()),
+            r#"[{"id":"a","type":"person","attrs":{"group":"team"}},{"id":"b","type":"team"}]"#
+        );
     }
 
     #[test]
@@ -1500,7 +1569,7 @@ mod tests {
                 }
             )
         };
-        assert!(parse_json_text(&nested(20_000, true)).is_ok());
+        assert!(parse_json_text(&nested(20_000, true), true).is_ok());
         assert_eq!(
             error(&nested(20_000, false)),
             "Invalid JSON on line 1, column 1030: nested deeper than 1000 levels."

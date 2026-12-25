@@ -15,11 +15,8 @@
  *
  * Graphs and options are passed to the engine as JSON text. A graph given as an object is
  * written with `JSON.stringify` (a normalized `KGraph` with `graphToJSON` and its nodes'
- * positions), so values that JSON cannot hold (NaN, ±Infinity) arrive as `null`. A
- * `kgdiff.graph` document carries no edge
- * identity, so a `KGraph`'s is passed with the options: the diff functions take it when both
- * graphs are `KGraph`s with the same edge identity and the options name none (as `diff` of
- * `@kgdiff/core` 0.10 did), and the matching functions normalize each `KGraph` with its own.
+ * positions), so values that JSON cannot hold (NaN, ±Infinity) arrive as `null`. Diff options override
+ * graph declarations. Conflicting edge identities require an explicit choice.
  *
  * `@kgdiff/core`'s `diff`, `matchNodes`, `textSimilarity`, `parseGraph`, `detectFormat` and
  * `compactIri` and `@kgdiff/layout`'s layouts call the asynchronous functions of this package. The
@@ -52,6 +49,7 @@ import {
 import type * as ComputeGlue from '../wasm/compute.js';
 import type * as FormatsGlue from '../wasm/formats.js';
 import type { FormatId, ParseOptions, ParseResult } from './formats.js';
+import { stringifyGraph } from './graph-text.js';
 import {
   estimateLabelWidthSync,
   extendLayoutSync,
@@ -126,7 +124,7 @@ export type GraphSource = GraphInput | KGraph | string;
 /** JSON text as given, a `KGraph` as `graphText` writes it, else `JSON.stringify`. */
 function text(value: unknown): string {
   if (typeof value === 'string') return value;
-  return JSON.stringify(isKGraph(value) ? graphText(value) : value);
+  return stringifyGraph(isKGraph(value) ? graphText(value) : value);
 }
 
 /**
@@ -135,48 +133,15 @@ function text(value: unknown): string {
  * them, as it does for the graphs as input.
  */
 function graphText(graph: KGraph): object {
-  const json = graphToJSON(graph);
+  // A normalized graph knows its identity even when the canonical writer
+  // omits the default. Make it explicit on the private wire to the engine.
+  const json = { ...graphToJSON(graph), edgeIdentity: graph.edgeIdentity };
   if (![...graph.nodes.values()].some((node) => node.position)) return json;
   const nodes = json.nodes.map((node) => {
     const position = graph.nodes.get(node.id)?.position;
     return position ? { ...node, position } : node;
   });
   return { ...json, nodes };
-}
-
-/**
- * The options of a diff of `before` and `after`: when both are `KGraph`s with the same edge
- * identity and the options name none, the options with that edge identity (0.10's rule). An
- * `edgeIdentity` of the options wins: the engine normalizes the graphs' JSON with it, which
- * re-keys a graph of the other identity as `diff` of 0.10 did.
- */
-function diffOptions(
-  before: GraphSource,
-  after: GraphSource,
-  options: DiffOptions | string | undefined,
-): DiffOptions | string | undefined {
-  if (!isKGraph(before) || !isKGraph(after) || before.edgeIdentity !== after.edgeIdentity) {
-    return options;
-  }
-  const edgeIdentity = before.edgeIdentity;
-  if (typeof options !== 'string') {
-    return options?.edgeIdentity === undefined ? { ...options, edgeIdentity } : options;
-  }
-  // Options as text: completed when they are an object (or none) without an edge identity; text
-  // the engine would reject is passed as it is, for the engine's error.
-  if (options.trim() === '') return { edgeIdentity };
-  let given: unknown;
-  try {
-    given = JSON.parse(options);
-  } catch {
-    return options;
-  }
-  if (given === null) return { edgeIdentity };
-  if (typeof given !== 'object' || Array.isArray(given)) return options;
-  const record = given as Record<string, unknown>;
-  return record.edgeIdentity === undefined || record.edgeIdentity === null
-    ? JSON.stringify({ ...record, edgeIdentity })
-    : options;
 }
 
 /** The normalize options the engine reads a graph's JSON with: a `KGraph`'s edge identity. */
@@ -186,7 +151,11 @@ function graphOptions(graph: GraphSource): string {
 
 /** Options as JSON text; none is the empty text. */
 function optionsText(options: object | string | undefined): string {
-  return options === undefined ? '' : text(options);
+  return options === undefined
+    ? ''
+    : typeof options === 'string'
+      ? options
+      : JSON.stringify(options);
 }
 
 /** `LayoutOptions` as JSON text: `pinned` is a `Map` and becomes an object of points. */
@@ -221,8 +190,7 @@ export function diffJSON(
  * back as a `DiffResult`. That document was just written by this build's engine, so it is read
  * without `diffFromJSON`'s consistency checks (the result is the same object), and the graphs'
  * node positions, which a diff document does not carry, are put back on its nodes: `layoutDiff`
- * anchors on them as it does for the diff of the graphs. When both graphs are `KGraph`s with the
- * same edge identity and `options` names none, theirs is used.
+ * anchors on them as it does for the diff of the graphs. Graph declarations supply the default edge identity.
  *
  * @throws KgdiffError `invalid-input` for malformed input or options.
  */
@@ -251,7 +219,7 @@ function computed(
       e.computedDiffJSON(
         text(before),
         text(after),
-        optionsText(diffOptions(before, after, options)),
+        optionsText(options),
         layoutOptionsText(layoutOptions),
         withLayout,
       ),
@@ -464,13 +432,11 @@ export function diffAndLayout(
  */
 export const json = {
   /**
-   * `diffToJSON(diff(before, after, options))`: the `kgdiff.diff` document (`compute`). Two
-   * `KGraph`s with one edge identity bring it when the options name none.
+   * `diffToJSON(diff(before, after, options))`: the `kgdiff.diff` document (`compute`).
+   * An explicit edge identity overrides graph declarations.
    */
   diff: (before: GraphSource, after: GraphSource, options?: DiffOptions | string): string =>
-    computeModule.call((e) =>
-      e.diffJSON(text(before), text(after), optionsText(diffOptions(before, after, options))),
-    ),
+    computeModule.call((e) => e.diffJSON(text(before), text(after), optionsText(options))),
   /** `matchNodes` on the two graphs, a `KGraph` with its edge identity: `{ matches, suggestions }` (`compute`). */
   matchNodes: (before: GraphSource, after: GraphSource, options?: MatchOptions | string): string =>
     computeModule.call((e) =>
@@ -502,7 +468,7 @@ export const json = {
       e.diffLayoutJSON(
         text(before),
         text(after),
-        optionsText(diffOptions(before, after, options)),
+        optionsText(options),
         layoutOptionsText(layoutOptions),
       ),
     ),

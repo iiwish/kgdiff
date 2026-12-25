@@ -89,7 +89,7 @@ fn fields_are_typed_by_their_keys_and_mapped_as_in_json() {
     );
     assert_eq!(
         element(&result, "edges", |e| has(e, "predicate", "结盟")),
-        r#"{"source":"刘备","target":"孙权","predicate":"结盟","attrs":{"since":208}}"#
+        r#"{"source":"刘备","target":"孙权","predicate":"结盟","attrs":{"since":208,"undirected":true}}"#
     );
     let meta = result.graph.get("meta").map(json::to_string);
     assert_eq!(meta.as_deref(), Some(r#"{"name":"chibi","version":"1"}"#));
@@ -151,6 +151,39 @@ fn what_an_editor_adds_is_merged_skipped_or_dropped_with_a_warning() {
             .map(<[Value]>::len)
     };
     assert_eq!((count("nodes"), count("edges")), (Some(4), Some(3)));
+}
+
+#[test]
+fn lightrag_entity_type_is_consumed_by_default() {
+    for result in [graphml(DIRECTED), parse(DIRECTED_JSON, FormatId::Json)] {
+        assert_eq!(
+            element(&result, "nodes", |n| has(n, "id", "1")),
+            r#"{"id":"1","type":"person","attrs":{"description":"Wrote the first program","entity_id":"Ada","source_id":"chunk-1"}}"#
+        );
+    }
+}
+
+#[test]
+fn explicit_entity_type_overrides_type() {
+    let xml = r#"<graphml>
+        <key id="a" for="node" attr.name="entity_type" attr.type="string"/>
+        <key id="b" for="node" attr.name="type" attr.type="string"/>
+        <graph edgedefault="directed">
+            <node id="1"><data key="a">person</data><data key="b">author</data></node>
+        </graph>
+    </graphml>"#;
+    assert_eq!(
+        element(&graphml(xml), "nodes", |_| true),
+        r#"{"id":"1","type":"author","attrs":{"entity_type":"person"}}"#
+    );
+    let mut options = ParseOptions::default();
+    options.format = Some(FormatId::GraphMl);
+    options.json.r#type = Some("entity_type".to_owned());
+    let result = parse_graph(xml, &options).unwrap();
+    assert_eq!(
+        element(&result, "nodes", |_| true),
+        r#"{"id":"1","type":"person","attrs":{"type":"author"}}"#
+    );
 }
 
 #[test]
@@ -360,7 +393,7 @@ fn the_ends_of_an_undirected_edge_are_in_one_order() {
         ))
     };
     let ends = |result: &ParseResult| element(result, "edges", |_| true);
-    let ab = r#"{"source":"a","target":"b"}"#;
+    let ab = r#"{"source":"a","target":"b","attrs":{"undirected":true}}"#;
     let ba = r#"{"source":"b","target":"a"}"#;
     assert_eq!(
         ends(&graph("undirected", r#"<edge source="a" target="b"/>"#)),
@@ -461,4 +494,25 @@ fn ignored_fields_are_reported_as_graphml() {
         result.warnings[0].message,
         "Ignored GraphML fields that are not part of the graph: x (1)."
     );
+}
+
+#[test]
+fn unsafe_integer_ids_ends_and_attributes_match_graphml() {
+    let data = parse(
+        r#"{"nodes":[{"id":9007199254740992,"n":-9007199254740993},{"id":9007199254740993}],"links":[
+        {"id":9007199254740992,"source":0,"target":9007199254740993},
+        {"id":9007199254740993,"source":{"id":9007199254740993},"target":9007199254740992}]}"#,
+        FormatId::Json,
+    );
+    let xml = graphml(
+        r#"<graphml><key id="n" for="node" attr.name="n" attr.type="long"/>
+        <graph edgedefault="directed"><node id="9007199254740992"><data key="n">-9007199254740993</data></node>
+        <node id="9007199254740993"/>
+        <edge id="9007199254740992" source="9007199254740992" target="9007199254740993"/>
+        <edge id="9007199254740993" source="9007199254740993" target="9007199254740992"/>
+        </graph></graphml>"#,
+    );
+    assert_eq!(hash(&data), hash(&xml));
+    assert_eq!(data.graph, xml.graph);
+    assert!(data.warnings.is_empty());
 }

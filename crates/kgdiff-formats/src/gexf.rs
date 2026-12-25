@@ -26,8 +26,8 @@ use kgdiff_core::KgdiffError;
 use kgdiff_core::js::{IndexMap, IndexSet, Object, Value};
 
 use crate::ParseWarningCode;
-use crate::graphml::{DefaultBudget, Type, typed, undirected_ends};
-use crate::shared::{Warnings, invalid_input_with, plural, strip_bom};
+use crate::graphml::{DefaultBudget, Type, typed};
+use crate::shared::{Warnings, direction_flag, invalid_input_with, plural, strip_bom};
 use crate::xml::{XmlElement, XmlError, XmlHandler, is_xml_space, line_of, parse_xml, syntax};
 
 fn type_of(name: Option<&str>) -> Type {
@@ -65,6 +65,25 @@ struct Node {
     data: Vec<Data>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Direction {
+    #[default]
+    Directed,
+    Undirected,
+    Mutual,
+}
+
+impl Direction {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "directed" => Some(Self::Directed),
+            "undirected" => Some(Self::Undirected),
+            "mutual" => Some(Self::Mutual),
+            _ => None,
+        }
+    }
+}
+
 struct Edge {
     id: Option<String>,
     source: String,
@@ -73,7 +92,7 @@ struct Edge {
     kind: Option<String>,
     /// `type` when it is not about direction: an edge attribute of that name.
     r#type: Option<String>,
-    undirected: bool,
+    direction: Direction,
     weight: Option<String>,
     data: Vec<Data>,
 }
@@ -101,9 +120,9 @@ enum Frame {
     Nodes {
         nested: bool,
     },
-    /// `undirected`: the default of the graph the edges are in.
+    /// `direction`: the default of the graph the edges are in.
     Edges {
-        undirected: bool,
+        direction: Direction,
     },
     Element(Owner),
     AttValues(Owner),
@@ -117,7 +136,7 @@ struct Reader {
     edge_attributes: IndexMap<String, Attribute>,
     name: Option<String>,
     /// The `defaultedgetype` of the graph being read.
-    undirected: bool,
+    direction: Direction,
     nodes: Vec<Node>,
     edges: Vec<Edge>,
     /// `viz:` elements of nodes and edges.
@@ -195,7 +214,9 @@ impl Reader {
                         .filter(|n| !n.is_empty())
                         .map(str::to_owned);
                 }
-                self.undirected = attribute(element, "defaultedgetype") == Some("undirected");
+                self.direction = attribute(element, "defaultedgetype")
+                    .and_then(Direction::parse)
+                    .unwrap_or_default();
                 Ok(Frame::Graph)
             }
             (Frame::Graph, "attributes") => {
@@ -225,7 +246,7 @@ impl Reader {
             (Frame::Graph, "nodes") => Ok(Frame::Nodes { nested: false }),
             (Frame::Element(Owner::Node(_)), "nodes") => Ok(Frame::Nodes { nested: true }),
             (Frame::Graph | Frame::Element(Owner::Node(_)), "edges") => Ok(Frame::Edges {
-                undirected: self.undirected,
+                direction: self.direction,
             }),
             (Frame::Nodes { nested }, "node") => {
                 if *nested || attribute(element, "pid").is_some() {
@@ -238,15 +259,14 @@ impl Reader {
                 });
                 Ok(Frame::Element(Owner::Node(self.nodes.len() - 1)))
             }
-            (Frame::Edges { undirected }, "edge") => {
+            (Frame::Edges { direction }, "edge") => {
                 let own = |name: &str| attribute(element, name).map(str::to_owned);
                 // `type` is the edge's direction, and wins over the graph's default. NetworkX
                 // also writes an edge attribute named `type` there: any other value is that.
-                let (undirected, r#type) = match attribute(element, "type") {
-                    Some("undirected") => (true, None),
-                    Some("directed" | "mutual") => (false, None),
-                    Some(other) => (*undirected, Some(other.to_owned())),
-                    None => (*undirected, None),
+                let kind = attribute(element, "type");
+                let (direction, r#type) = match kind.and_then(Direction::parse) {
+                    Some(own) => (own, None),
+                    None => (*direction, kind.map(str::to_owned)),
                 };
                 self.edges.push(Edge {
                     id: own("id"),
@@ -255,7 +275,7 @@ impl Reader {
                     label: own("label"),
                     kind: own("kind"),
                     r#type,
-                    undirected,
+                    direction,
                     weight: own("weight"),
                     data: Vec::new(),
                 });
@@ -424,20 +444,28 @@ pub fn read_gexf(text: &str, warnings: &mut Warnings) -> Result<Value, KgdiffErr
         if let Some(id) = &edge.id {
             own.insert("id", id.as_str());
         }
-        let (source, target) = if edge.undirected {
-            undirected_ends(&edge.source, &edge.target)
-        } else {
-            (edge.source.as_str(), edge.target.as_str())
-        };
-        own.insert("source", source);
-        own.insert("target", target);
-        links.push(Value::Object(fields(
+        own.insert("source", edge.source.as_str());
+        own.insert("target", edge.target.as_str());
+        let mut link = fields(
             &edge.data,
             &reader.edge_attributes,
             own,
             &mut mistyped,
             &mut budget,
-        )?));
+        )?;
+        direction_flag(
+            &mut link,
+            "undirected",
+            edge.direction == Direction::Undirected,
+            warnings,
+        );
+        direction_flag(
+            &mut link,
+            "mutual",
+            edge.direction == Direction::Mutual,
+            warnings,
+        );
+        links.push(Value::Object(link));
     }
 
     if reader.viz > 0 {

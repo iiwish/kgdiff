@@ -10,8 +10,10 @@
 use kgdiff_core::js::IndexMap;
 use std::borrow::Cow;
 use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::io::{CliIo, Env, FileStat, StdinError, ViewerBundle, ViewerMissing};
+use crate::io::{CliIo, Env, FileStat, StdinError, ViewerBundle, ViewerMissing, path_str};
 use crate::paths;
 
 /// A stand-in for the viewer bundle.
@@ -42,6 +44,9 @@ pub struct MemoryIo {
     /// Absolute paths under this directory are read from disk when not in memory.
     read_through: Option<String>,
     inodes: IndexMap<String, u64>,
+    modified: IndexMap<String, SystemTime>,
+    // Independent of the fixed report clock, even when now() simulates a failure.
+    file_clock: SystemTime,
     temps: usize,
     /// Environment variables.
     pub env: IndexMap<String, String>,
@@ -54,11 +59,11 @@ pub struct MemoryIo {
     /// Whether stdin is a terminal.
     pub stdin_is_tty: bool,
     /// The terminal width of stdout, when known.
-    pub columns: Option<f64>,
+    pub columns: Option<usize>,
     /// The platform string for bug reports.
     pub runtime: Option<String>,
     /// What `now` returns, or the message it fails with.
-    pub now: Result<String, String>,
+    pub now: Result<SystemTime, String>,
     /// The viewer bundle, or the message of the `viewer-missing` error it fails with.
     pub bundle: Result<String, String>,
     /// The compute add-on bundle, or the message of the `viewer-missing` error it fails with.
@@ -85,6 +90,8 @@ impl MemoryIo {
             case_insensitive: false,
             read_through: None,
             inodes: IndexMap::default(),
+            modified: IndexMap::default(),
+            file_clock: UNIX_EPOCH,
             temps: 0,
             env: IndexMap::default(),
             stdin: Vec::new(),
@@ -93,7 +100,7 @@ impl MemoryIo {
             stdin_is_tty: false,
             columns: None,
             runtime: Some("testos x64, Node.js v0.0.0".to_owned()),
-            now: Ok("2026-11-01T12:00:00.000Z".to_owned()),
+            now: Ok(UNIX_EPOCH + Duration::from_secs(1_793_534_400)),
             bundle: Ok(FAKE_BUNDLE.to_owned()),
             compute: Ok(FAKE_COMPUTE.to_owned()),
             open_error: None,
@@ -121,11 +128,17 @@ impl MemoryIo {
         }
     }
 
+    fn touch(&mut self, key: &str) {
+        self.file_clock += Duration::from_millis(1);
+        self.modified.insert(key.to_owned(), self.file_clock);
+    }
+
     /// A file, by a path relative to the working directory or absolute.
     #[must_use]
     pub fn file(mut self, path: &str, content: impl Into<Vec<u8>>) -> MemoryIo {
         let absolute = self.absolute(path);
         let key = self.canon(&absolute);
+        self.touch(&key);
         self.files.insert(key, content.into());
         self
     }
@@ -156,6 +169,10 @@ impl MemoryIo {
     #[must_use]
     pub fn case_insensitive(mut self) -> MemoryIo {
         self.case_insensitive = true;
+        let modified = std::mem::take(&mut self.modified);
+        for (path, time) in modified {
+            self.modified.insert(self.canon(&path), time);
+        }
         let files = std::mem::take(&mut self.files);
         for (path, data) in files {
             let key = self.canon(&path);
@@ -239,17 +256,19 @@ impl CliIo for MemoryIo {
         line
     }
 
-    fn read_file(&mut self, path: &str) -> io::Result<Vec<u8>> {
-        self.lookup(path).ok_or_else(enoent)
+    fn read_file(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        self.lookup(path_str(path)?).ok_or_else(enoent)
     }
 
-    fn write_file(&mut self, path: &str, data: &[u8]) -> io::Result<()> {
+    fn write_file(&mut self, path: &Path, data: &[u8]) -> io::Result<()> {
+        let path = path_str(path)?;
         if in_missing_dir(path) {
             return Err(enoent());
         }
         // Atomic replace: a link at `path` is replaced, not written through.
         self.links.shift_remove(path);
         let key = self.canon(path);
+        self.touch(&key);
         match self.written.iter_mut().find(|(p, _)| *p == key) {
             Some(entry) => entry.1 = data.to_vec(),
             None => self.written.push((key, data.to_vec())),
@@ -257,33 +276,36 @@ impl CliIo for MemoryIo {
         Ok(())
     }
 
-    fn stat(&mut self, path: &str) -> io::Result<Option<FileStat>> {
+    fn stat(&mut self, path: &Path) -> io::Result<Option<FileStat>> {
+        let path = path_str(path)?;
         let Some(data) = self.lookup(path) else {
             return Ok(None);
         };
         let key = self.canon(path);
+        let modified = self.modified.get(&key).copied();
         let next = u64::try_from(self.inodes.len()).unwrap_or(0) + 1;
         let ino = *self.inodes.entry(key).or_insert(next);
         Ok(Some(FileStat {
+            modified,
             dev: 1,
             ino,
             size: u64::try_from(data.len()).unwrap_or(u64::MAX),
         }))
     }
 
-    fn realpath(&mut self, path: &str) -> io::Result<String> {
+    fn realpath(&mut self, path: &Path) -> io::Result<PathBuf> {
+        let path = path_str(path)?;
         if in_missing_dir(path) {
             return Err(enoent());
         }
         Ok(self
             .links
             .get(path)
-            .cloned()
-            .unwrap_or_else(|| path.to_owned()))
+            .map_or_else(|| PathBuf::from(path), PathBuf::from))
     }
 
-    fn cwd(&self) -> String {
-        self.cwd.clone()
+    fn cwd(&self) -> PathBuf {
+        PathBuf::from(&self.cwd)
     }
 
     fn is_tty(&self) -> bool {
@@ -298,7 +320,7 @@ impl CliIo for MemoryIo {
         self.stdin_is_tty
     }
 
-    fn columns(&self) -> Option<f64> {
+    fn columns(&self) -> Option<usize> {
         self.columns
     }
 
@@ -306,20 +328,20 @@ impl CliIo for MemoryIo {
         self.runtime.clone()
     }
 
-    fn now(&mut self) -> io::Result<String> {
+    fn now(&mut self) -> io::Result<SystemTime> {
         self.now.clone().map_err(io::Error::other)
     }
 
-    fn make_temp_dir(&mut self) -> io::Result<String> {
+    fn make_temp_dir(&mut self) -> io::Result<PathBuf> {
         self.temps += 1;
-        Ok(format!("/tmp/kgdiff-{}", self.temps))
+        Ok(format!("/tmp/kgdiff-{}", self.temps).into())
     }
 
-    fn open_file(&mut self, path: &str) -> io::Result<()> {
+    fn open_file(&mut self, path: &Path) -> io::Result<()> {
         if let Some(message) = &self.open_error {
             return Err(io::Error::other(message.clone()));
         }
-        self.opened.push(path.to_owned());
+        self.opened.push(path_str(path)?.to_owned());
         Ok(())
     }
 

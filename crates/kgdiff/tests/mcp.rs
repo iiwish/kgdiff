@@ -3,10 +3,14 @@
 
 mod common;
 
+use std::borrow::Cow;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 use common::{CWD, dataset, io, repo, run_with};
+use kgdiff::io::{CliIo, Env, FileStat, StdinError, ViewerBundle, ViewerMissing};
 use kgdiff::testing::MemoryIo;
 use kgdiff_core::js::{Object, Value, json};
 
@@ -519,7 +523,7 @@ fn tool_failures_are_results_with_is_error() {
         ],
     );
     let expect = [
-        "relative paths resolve against /work",
+        "Relative paths resolve against /work",
         "stdin carries the protocol",
         "Missing \"after\"",
         "Unknown argument \"bogus\"",
@@ -529,6 +533,10 @@ fn tool_failures_are_results_with_is_error() {
         "\"hierarchy\" is a list of strings",
         "Missing \"output\"",
     ];
+    let missing = text(&answers[0], 0);
+    assert!(missing.contains("Use an absolute path"));
+    assert!(missing.contains("MCP server's working directory (cwd)"));
+    assert!(!missing.contains("stdin"));
     for (answer, needle) in answers.iter().zip(expect) {
         assert!(is_error(answer), "{}", json::to_string(answer));
         assert!(
@@ -1231,4 +1239,332 @@ fn takes_no_arguments_and_has_a_help_page() {
         io().file("mcp", ok).file("b.json", ok),
     );
     assert_eq!(file.code, 0, "{}", file.stderr);
+}
+
+#[test]
+fn graph_identity_conflicts_have_a_tool_override() {
+    let graph =
+        r#"{"format":"kgdiff.graph","version":1,"edgeIdentity":"id","nodes":[],"edges":[]}"#;
+    let (answers, _) = legacy(
+        io().file("a.json", graph)
+            .file("b.json", graph.replace("\"id\"", "\"structure\"")),
+        &[
+            call(1, "diff_graphs", r#"{"before":"a.json","after":"b.json"}"#),
+            call(
+                2,
+                "diff_graphs",
+                r#"{"before":"a.json","after":"b.json","edge_identity":"id"}"#,
+            ),
+        ],
+    );
+    assert!(is_error(&answers[0]));
+    assert!(text(&answers[0], 0).contains("edge_identity"));
+    assert!(!is_error(&answers[1]));
+}
+
+#[test]
+fn missing_file_hints_use_the_failing_argument_before_path_resolution() {
+    let graph = r#"{"nodes":[],"edges":[]}"#;
+    let files = io().file("existing.json", graph);
+    let input = |id, before: &str, after: &str| {
+        call(
+            id,
+            "diff_graphs",
+            &format!(
+                r#"{{"before":{},"after":{}}}"#,
+                quoted(before),
+                quoted(after)
+            ),
+        )
+    };
+    let (answers, _) = legacy(
+        files,
+        &[
+            input(1, "existing.json", "/missing.json"),
+            input(2, "/missing.json", "missing-relative.json"),
+            input(3, "/work/existing.json", "missing-relative.json"),
+            input(4, "existing.json", r"C:\data\missing.json"),
+            input(5, r"\\server\share\missing.json", "existing.json"),
+            input(6, "existing.json", r"C:missing.json"),
+        ],
+    );
+    for (answer, absolute) in
+        answers
+            .iter()
+            .zip([true, true, false, cfg!(windows), cfg!(windows), false])
+    {
+        assert!(is_error(answer));
+        let message = text(answer, 0);
+        assert!(message.contains("missing"), "{message}");
+        let hint = message.lines().last().unwrap();
+        if absolute {
+            assert_eq!(hint, "hint: Check the path.", "{message}");
+        } else {
+            assert!(
+                hint.contains("Use an absolute path") && hint.contains("(cwd)"),
+                "{message}"
+            );
+        }
+    }
+}
+
+// ─── Session cache ────────────────────────────────────────────────────────────
+
+/// Count actual file reads per call and allow changes between responses.
+struct CacheIo {
+    mem: MemoryIo,
+    reads: usize,
+    counts: Vec<usize>,
+    after_call: fn(usize, &mut MemoryIo),
+}
+
+impl Env for CacheIo {
+    fn var(&self, name: &str) -> Option<String> {
+        Env::var(&self.mem, name)
+    }
+}
+
+impl CliIo for CacheIo {
+    fn write_stdout(&mut self, text: &str) {
+        self.mem.write_stdout(text);
+        self.counts.push(std::mem::take(&mut self.reads));
+        // Response zero is the initialize handshake.
+        (self.after_call)(self.counts.len() - 1, &mut self.mem);
+    }
+    fn write_stderr(&mut self, text: &str) {
+        self.mem.write_stderr(text);
+    }
+    fn read_stdin(&mut self, max_bytes: u64) -> Result<Vec<u8>, StdinError> {
+        self.mem.read_stdin(max_bytes)
+    }
+    fn read_stdin_line(&mut self, max_bytes: u64) -> Result<Option<Vec<u8>>, StdinError> {
+        self.mem.read_stdin_line(max_bytes)
+    }
+    fn read_file(&mut self, path: &Path) -> std::io::Result<Vec<u8>> {
+        self.reads += 1;
+        self.mem.read_file(path)
+    }
+    fn write_file(&mut self, path: &Path, data: &[u8]) -> std::io::Result<()> {
+        self.mem.write_file(path, data)
+    }
+    fn stat(&mut self, path: &Path) -> std::io::Result<Option<FileStat>> {
+        self.mem.stat(path)
+    }
+    fn realpath(&mut self, path: &Path) -> std::io::Result<PathBuf> {
+        self.mem.realpath(path)
+    }
+    fn cwd(&self) -> PathBuf {
+        self.mem.cwd()
+    }
+    fn is_tty(&self) -> bool {
+        false
+    }
+    fn stderr_is_tty(&self) -> bool {
+        false
+    }
+    fn stdin_is_tty(&self) -> bool {
+        false
+    }
+    fn columns(&self) -> Option<usize> {
+        None
+    }
+    fn runtime(&self) -> Option<String> {
+        None
+    }
+    fn now(&mut self) -> std::io::Result<SystemTime> {
+        self.mem.now()
+    }
+    fn make_temp_dir(&mut self) -> std::io::Result<PathBuf> {
+        self.mem.make_temp_dir()
+    }
+    fn open_file(&mut self, path: &Path) -> std::io::Result<()> {
+        self.mem.open_file(path)
+    }
+    fn viewer_bundle(&mut self, part: ViewerBundle) -> Result<Cow<'static, str>, ViewerMissing> {
+        self.mem.viewer_bundle(part)
+    }
+}
+
+fn tracked(
+    mem: MemoryIo,
+    requests: &[String],
+    after_call: fn(usize, &mut MemoryIo),
+) -> (Vec<Value>, Vec<usize>) {
+    let input = format!("{INITIALIZE}\n{INITIALIZED}\n{}\n", requests.join("\n"));
+    let mut host = CacheIo {
+        mem: mem.with_stdin(input),
+        reads: 0,
+        counts: Vec::new(),
+        after_call,
+    };
+    assert_eq!(kgdiff::cli::run(&["mcp".to_owned()], &mut host), 0);
+    let answers = host
+        .mem
+        .stdout
+        .lines()
+        .skip(1)
+        .map(|line| json::parse(line).unwrap())
+        .collect();
+    host.counts.remove(0);
+    (answers, host.counts)
+}
+
+#[test]
+fn cached_pages_and_filters_match_fresh_calls_including_warnings() {
+    let files = || {
+        io().file("a.json", BEFORE).file(
+            "b.obo",
+            "format-version: 1.4\n\n[Term]\nid: X:1\nname: one\n\n[Weird]\nid: Y\n",
+        )
+    };
+    let requests = [
+        ("diff_graphs", r#""hunk_limit":1"#),
+        ("list_changes", r#""offset":0,"limit":1"#),
+        ("list_changes", r#""offset":1,"limit":2"#),
+        (
+            "list_changes",
+            r#""kind":"remove","phase":"remove","node":"ada""#,
+        ),
+        ("diff_graphs", r#""hunk_limit":0"#),
+    ]
+    .map(|(tool, extra)| {
+        call(
+            1,
+            tool,
+            &format!(r#"{{"before":"a.json","after":"b.obo",{extra}}}"#),
+        )
+    });
+    let (answers, reads) = tracked(files(), &requests, |_, _| {});
+    assert_eq!(reads, [2, 0, 0, 0, 0]);
+    for (answer, request) in answers.iter().zip(requests) {
+        let (fresh, _) = legacy(files(), &[request]);
+        assert!(
+            !structured(answer)
+                .get("messages")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(json::to_string(answer), json::to_string(&fresh[0]));
+    }
+}
+
+fn comparison(after: &str) -> String {
+    call(
+        1,
+        "diff_graphs",
+        &format!(r#"{{"before":"a.json","after":"{after}"}}"#),
+    )
+}
+
+#[test]
+fn cache_evicts_the_least_recently_used_comparison() {
+    let files = io()
+        .file("a.json", BEFORE)
+        .file("b.json", AFTER)
+        .file("c.json", AFTER)
+        .file("d.json", AFTER);
+    let requests = ["b.json", "c.json", "b.json", "d.json", "b.json", "c.json"].map(comparison);
+    let (answers, reads) = tracked(files, &requests, |_, _| {});
+    assert!(answers.iter().all(|answer| !is_error(answer)));
+    assert_eq!(reads, [2, 2, 0, 2, 0, 2]);
+}
+
+#[test]
+fn cache_invalidates_equal_length_rewrites_and_respects_a_lower_limit() {
+    let files = io().file("a.json", BEFORE).file("b.json", BEFORE);
+    let (answers, reads) = tracked(files, &vec![comparison("b.json"); 4], |n, mem| {
+        if n == 1 {
+            // MemoryIo keys are strings. PathBuf::join keeps the leading / of /work on Windows.
+            let path = kgdiff::inputs::resolve_path(mem, "b.json").unwrap();
+            mem.write_file(Path::new(&path), BEFORE.replace("Ada", "Eva").as_bytes())
+                .unwrap();
+        } else if n == 3 {
+            mem.env.insert("KGDIFF_MAX_INPUT".into(), "1".into());
+        }
+    });
+    assert_eq!(reads, [2, 2, 0, 0]);
+    assert_eq!(
+        structured(&answers[0]).get("identical"),
+        Some(&Value::Bool(true))
+    );
+    assert_eq!(
+        structured(&answers[1]).get("identical"),
+        Some(&Value::Bool(false))
+    );
+    assert!(is_error(&answers[3]));
+    assert!(text(&answers[3], 0).contains("too large"));
+}
+
+#[test]
+fn cache_bypasses_recent_and_future_modification_times() {
+    let mut files = io().file("a.json", BEFORE).file("b.json", AFTER);
+    files.now = Ok(SystemTime::UNIX_EPOCH);
+    let (answers, reads) = tracked(files, &vec![comparison("b.json"); 5], |n, mem| {
+        if n == 1 || n == 3 {
+            mem.now = Ok(SystemTime::UNIX_EPOCH
+                + std::time::Duration::from_millis(if n == 1 { 500 } else { 2000 }));
+        }
+    });
+    assert!(answers.iter().all(|answer| !is_error(answer)));
+    assert_eq!(reads, [2, 2, 2, 2, 0]);
+}
+
+#[test]
+fn cache_distinguishes_diff_options_formats_and_inline_bytes() {
+    let request = |text: &str, extra: &str| {
+        call(
+            1,
+            "diff_graphs",
+            &format!(
+                r#"{{"before":"a.json","after_text":{},"after_format":"json"{extra}}}"#,
+                quoted(text)
+            ),
+        )
+    };
+    let base = request(AFTER, "");
+    for extra in [
+        r#","before_format":"json""#,
+        r#","match":"similarity""#,
+        r#","threshold":0.7"#,
+        r#","hierarchy":["contains"]"#,
+        r#","edge_identity":"id""#,
+        r#","ignore_attrs":["note"]"#,
+    ] {
+        let (answers, reads) = tracked(
+            io().file("a.json", BEFORE),
+            &[base.clone(), request(AFTER, extra), base.clone()],
+            |_, _| {},
+        );
+        assert!(!is_error(&answers[1]), "{}", text(&answers[1], 0));
+        assert_eq!(reads, [1, 1, 0], "{extra}");
+    }
+    let (answers, reads) = tracked(
+        io().file("a.json", BEFORE),
+        &[
+            base.clone(),
+            request(&AFTER.replace("Ada", "Eva"), ""),
+            base,
+        ],
+        |_, _| {},
+    );
+    assert_eq!(reads, [1, 1, 0]);
+    assert_ne!(text(&answers[0], 0), text(&answers[1], 0));
+}
+
+#[test]
+fn failed_comparisons_do_not_evict_cached_results() {
+    let files = io()
+        .file("a.json", BEFORE)
+        .file("b.json", AFTER)
+        .file("c.json", BEFORE)
+        .file("bad.json", "{");
+    let requests = [
+        "b.json", "c.json", "bad.json", "bad.json", "b.json", "c.json",
+    ]
+    .map(comparison);
+    let (answers, reads) = tracked(files, &requests, |_, _| {});
+    assert!(is_error(&answers[2]) && is_error(&answers[3]));
+    assert_eq!(reads, [2, 2, 2, 2, 0, 0]);
 }

@@ -470,7 +470,7 @@ export function edgeLayerStyles(
   switch (e.role) {
     case 'unchanged': {
       const s = book.edge('neutral', F_NEUTRAL, false, EL_NONE);
-      return [s, s, s];
+      return [s, book.edge('neutral', F_NEUTRAL, true, EL_NONE), s];
     }
     case 'added': {
       const s = book.edge('solid', F_ADDED, false, EL_CURRENT);
@@ -485,7 +485,7 @@ export function edgeLayerStyles(
     case 'modified':
       return [
         book.edge('solid', fam, false, relabeled ? EL_UNION : EL_CURRENT),
-        book.edge('solid', fam, false, EL_BEFORE),
+        book.edge('solid', fam, true, EL_BEFORE),
         book.edge('solid', fam, false, EL_CURRENT),
       ];
     case 'retarget':

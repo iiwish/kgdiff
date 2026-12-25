@@ -73,6 +73,9 @@ pub fn graph_to_json(graph: &KGraph) -> Value {
     let mut out = Object::new();
     out.insert("format", "kgdiff.graph");
     out.insert("version", 1.0);
+    if graph.edge_identity() == EdgeIdentity::Id {
+        out.insert("edgeIdentity", "id");
+    }
     if !graph.meta().is_empty() {
         out.insert("meta", graph.meta().clone());
     }

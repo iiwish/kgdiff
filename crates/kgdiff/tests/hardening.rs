@@ -6,6 +6,8 @@ mod common;
 
 use std::borrow::Cow;
 use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use common::{dataset, io, re, run, run_with};
 use kgdiff::commands::output_width;
@@ -116,7 +118,7 @@ fn applies_to_kgdiff_apply_too() {
 struct RealFs {
     mem: MemoryIo,
     sys: SystemIo,
-    cwd: String,
+    cwd: PathBuf,
 }
 
 impl Env for RealFs {
@@ -135,19 +137,19 @@ impl CliIo for RealFs {
     fn read_stdin(&mut self, max_bytes: u64) -> Result<Vec<u8>, StdinError> {
         self.mem.read_stdin(max_bytes)
     }
-    fn read_file(&mut self, path: &str) -> std::io::Result<Vec<u8>> {
+    fn read_file(&mut self, path: &Path) -> std::io::Result<Vec<u8>> {
         self.sys.read_file(path)
     }
-    fn write_file(&mut self, path: &str, data: &[u8]) -> std::io::Result<()> {
+    fn write_file(&mut self, path: &Path, data: &[u8]) -> std::io::Result<()> {
         self.sys.write_file(path, data)
     }
-    fn stat(&mut self, path: &str) -> std::io::Result<Option<FileStat>> {
+    fn stat(&mut self, path: &Path) -> std::io::Result<Option<FileStat>> {
         self.sys.stat(path)
     }
-    fn realpath(&mut self, path: &str) -> std::io::Result<String> {
+    fn realpath(&mut self, path: &Path) -> std::io::Result<PathBuf> {
         self.sys.realpath(path)
     }
-    fn cwd(&self) -> String {
+    fn cwd(&self) -> PathBuf {
         self.cwd.clone()
     }
     fn is_tty(&self) -> bool {
@@ -159,19 +161,19 @@ impl CliIo for RealFs {
     fn stdin_is_tty(&self) -> bool {
         false
     }
-    fn columns(&self) -> Option<f64> {
+    fn columns(&self) -> Option<usize> {
         None
     }
     fn runtime(&self) -> Option<String> {
         None
     }
-    fn now(&mut self) -> std::io::Result<String> {
+    fn now(&mut self) -> std::io::Result<SystemTime> {
         self.mem.now()
     }
-    fn make_temp_dir(&mut self) -> std::io::Result<String> {
+    fn make_temp_dir(&mut self) -> std::io::Result<PathBuf> {
         self.mem.make_temp_dir()
     }
-    fn open_file(&mut self, path: &str) -> std::io::Result<()> {
+    fn open_file(&mut self, path: &Path) -> std::io::Result<()> {
         self.mem.open_file(path)
     }
     fn viewer_bundle(&mut self, part: ViewerBundle) -> Result<Cow<'static, str>, ViewerMissing> {
@@ -179,7 +181,7 @@ impl CliIo for RealFs {
     }
 }
 
-struct TempDir(std::path::PathBuf);
+struct TempDir(PathBuf);
 
 impl TempDir {
     fn new(name: &str) -> TempDir {
@@ -188,18 +190,16 @@ impl TempDir {
         std::fs::create_dir_all(&dir).unwrap();
         let real = dir.canonicalize().unwrap().to_string_lossy().into_owned();
         // Windows' verbatim prefix, which paths as users write them never have.
-        TempDir(std::path::PathBuf::from(
-            real.strip_prefix(r"\\?\").unwrap_or(&real),
-        ))
+        TempDir(PathBuf::from(real.strip_prefix(r"\\?\").unwrap_or(&real)))
     }
-    fn path(&self, name: &str) -> std::path::PathBuf {
+    fn path(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
     fn io(&self) -> RealFs {
         RealFs {
             mem: MemoryIo::new("/"),
             sys: SystemIo::default(),
-            cwd: self.0.to_string_lossy().into_owned(),
+            cwd: self.0.clone(),
         }
     }
 }
@@ -212,6 +212,40 @@ impl Drop for TempDir {
 
 fn args(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| (*s).to_owned()).collect()
+}
+
+#[test]
+fn memory_modification_times_advance_even_on_same_size_writes() {
+    let mut io = MemoryIo::new("/work")
+        .file("A.json", "aa")
+        .case_insensitive()
+        .link("alias", "A.json");
+    let path = PathBuf::from(kgdiff::inputs::resolve_path(&io, "a.json").unwrap());
+    let alias = PathBuf::from(kgdiff::inputs::resolve_path(&io, "alias").unwrap());
+    let now = io.now().unwrap();
+    let first = io.stat(&path).unwrap().unwrap();
+    assert!(first.modified.is_some());
+    assert_eq!(io.stat(&alias).unwrap(), Some(first));
+    io.write_file(&path, b"bb").unwrap();
+    let second = io.stat(&alias).unwrap().unwrap();
+    assert_eq!(first.size, second.size);
+    assert!(second.modified > first.modified);
+    io.write_file(&path, b"bb").unwrap();
+    assert!(io.stat(&path).unwrap().unwrap().modified > second.modified);
+    assert_eq!(io.now().unwrap(), now);
+}
+
+#[test]
+fn system_stat_exposes_the_file_modification_time() {
+    let dir = TempDir::new("modified");
+    let path = dir.path("graph.json");
+    let mut io = SystemIo::default();
+    io.write_file(&path, A.as_bytes()).unwrap();
+    let stat = io.stat(&path).unwrap().unwrap();
+    assert_eq!(
+        stat.modified,
+        std::fs::metadata(path).unwrap().modified().ok()
+    );
 }
 
 #[test]
@@ -625,7 +659,7 @@ fn limits_plain_files_and_stdin() {
 
 #[test]
 fn falls_back_when_a_terminal_reports_0_columns_and_clamps_to_40_120() {
-    let width = |is_tty: bool, columns: Option<f64>, env: &[(&str, &str)]| {
+    let width = |is_tty: bool, columns: Option<usize>, env: &[(&str, &str)]| {
         let mut io = MemoryIo::new("/work");
         io.is_tty = is_tty;
         io.columns = columns;
@@ -634,10 +668,10 @@ fn falls_back_when_a_terminal_reports_0_columns_and_clamps_to_40_120() {
         }
         output_width(&io)
     };
-    assert_eq!(width(true, Some(0.0), &[]), 80);
-    assert_eq!(width(true, Some(0.0), &[("COLUMNS", "100")]), 100);
-    assert_eq!(width(true, Some(132.0), &[]), 120);
-    assert_eq!(width(true, Some(25.0), &[]), 40);
+    assert_eq!(width(true, Some(0), &[]), 80);
+    assert_eq!(width(true, Some(0), &[("COLUMNS", "100")]), 100);
+    assert_eq!(width(true, Some(132), &[]), 120);
+    assert_eq!(width(true, Some(25), &[]), 40);
     assert_eq!(width(false, None, &[]), 120);
     assert_eq!(width(false, None, &[("COLUMNS", "abc")]), 120);
 }
@@ -654,9 +688,9 @@ fn fits_every_line_at_every_width_from_40_to_130_columns() {
                 argv.extend(mode);
                 let mut terminal = io().var("COLORTERM", "truecolor");
                 terminal.is_tty = true;
-                terminal.columns = Some(f64::from(columns));
+                terminal.columns = Some(columns);
                 let r = run_with(&argv, terminal);
-                let max = usize::try_from(columns.clamp(40, 120)).unwrap();
+                let max = columns.clamp(40, 120);
                 for line in strip_ansi(&r.stdout).split('\n') {
                     assert!(
                         string_width(line) <= max,
