@@ -11,10 +11,13 @@ breaks the API, or that changes what kgdiff writes for an input it already reads
 next minor (0.13). Routine patch releases ship only on Tuesdays. Security fixes ship immediately
 ([Releasing](releasing.md#day-to-day)).
 
-Last reviewed 2026-12-21. The latest release is 0.12.8.
+Last reviewed 2026-12-25. The latest release is 0.12.9.
 
 ## Released
 
+- **[0.12.9](https://github.com/iiwish/kgdiff/releases/tag/v0.12.9)** (2026-12-22)
+  suggests `--match similarity` when automatic matching finds widespread node ID
+  changes. The MCP matching options explain how to handle generated IDs.
 - **[0.12.8](https://github.com/iiwish/kgdiff/releases/tag/v0.12.8)** (2026-12-15):
   `kgdiff mcp` filters `list_changes` by `kind`, `phase` and exact `node` ID before
   pagination. Several outputs can share `/dev/null` or Windows `NUL`; other files and

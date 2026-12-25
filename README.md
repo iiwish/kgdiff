@@ -364,8 +364,8 @@ waits for 1.0. Routine patch releases ship only on Tuesdays. Security fixes ship
 A breaking minor release comes no more often than about every six to eight weeks, with a
 migration guide. The needs of the first host may change the order of the plan below.
 
-- **0.12.x**: [0.12.8](https://github.com/iiwish/kgdiff/releases/tag/v0.12.8) supports filtered
-  MCP change lists and multiple outputs to the null device. Follow-ups include
+- **0.12.x**: [0.12.9](https://github.com/iiwish/kgdiff/releases/tag/v0.12.9) suggests
+  `--match similarity` when automatic matching finds widespread node ID changes. Follow-ups include
   [MCP client roots](https://github.com/iiwish/kgdiff/issues/13), KGCL export
   coverage and GraphML/GEXF fixtures from yEd and Gephi.
 - **0.13**, may break: what a graph holds about direction, large numeric ids and edge identity ·
