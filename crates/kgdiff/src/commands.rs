@@ -2,6 +2,8 @@
 //! writes every requested output; `kgdiff apply <graph> <delta>` applies a
 //! delta and writes the patched graph as kgdiff JSON.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use kgdiff_core::js::{self, Object, Value, json};
 use kgdiff_core::model::FacetKind;
 use kgdiff_core::{
@@ -29,12 +31,33 @@ use crate::output::{OutputContext, PathRole, check_no_overwrite, write_output_fi
 use crate::paths;
 use crate::v8_json;
 
+/// `Date.prototype.toISOString`: `2026-11-09T12:34:56.789Z`.
+pub(crate) fn iso_timestamp(time: SystemTime) -> String {
+    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let secs = since.as_secs();
+    let millis = since.subsec_millis();
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let rem = secs % 86_400;
+    let (hour, minute, second) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
+}
+
 /// The widest layout, however wide the terminal.
-const MAX_WIDTH: f64 = 120.0;
+const MAX_WIDTH: usize = 120;
 /// The narrowest layout: below it, lines are laid out for 40 columns (and wrap in the terminal).
-pub const MIN_WIDTH: f64 = 40.0;
+pub const MIN_WIDTH: usize = 40;
 /// The width assumed when stdout is not a terminal and `COLUMNS` is unset.
-const PIPE_WIDTH: f64 = 120.0;
+const PIPE_WIDTH: usize = 120;
 
 /// The columns of text output: the terminal's width on a terminal (else
 /// `COLUMNS`, else 80), `COLUMNS` or 120 otherwise; clamped to 40–120.
@@ -42,17 +65,14 @@ pub fn output_width(io: &dyn CliIo) -> usize {
     let from_env = io
         .var("COLUMNS")
         .map_or(f64::NAN, |c| js::number_from_str(&c));
-    let env = (from_env.is_finite() && from_env > 0.0).then_some(from_env);
-    let terminal = io.columns().filter(|&c| c > 0.0);
+    let env =
+        (from_env.is_finite() && from_env > 0.0).then(|| kgdiff_core::util::f64_to_count(from_env));
     let columns = if io.is_tty() {
-        terminal.or(env).unwrap_or(80.0)
+        io.columns().filter(|&c| c > 0).or(env).unwrap_or(80)
     } else {
         env.unwrap_or(PIPE_WIDTH)
     };
-    kgdiff_core::util::f64_to_count(js::math::max(
-        MIN_WIDTH,
-        js::math::min(MAX_WIDTH, columns.floor()),
-    ))
+    columns.clamp(MIN_WIDTH, MAX_WIDTH)
 }
 
 /// A non-blank string member of graph meta, trimmed.
@@ -463,7 +483,10 @@ pub(crate) fn run_diff_with_match_hint(
     let mut html_path = o.html.clone();
     if html_path.is_none() && o.open {
         // A fresh private directory: no predictable path another user could create first.
-        html_path = Some(paths::join(&io.make_temp_dir()?, "kgdiff-report.html"));
+        html_path = Some(paths::join(
+            crate::io::path_str(&io.make_temp_dir()?)?,
+            "kgdiff-report.html",
+        ));
     }
     let mut files: Vec<(String, String, String)> = Vec::new();
     let mut stdout_text: Option<String> = None;
@@ -509,7 +532,7 @@ pub(crate) fn run_diff_with_match_hint(
         let generated_at = if o.reproducible {
             None
         } else {
-            Some(io.now()?)
+            Some(iso_timestamp(io.now()?))
         };
         let side = |meta: Option<&Object>, input: &RawInput, format: kgdiff_formats::FormatId| {
             ReportSide::new(graph_label(meta, input), Some(format.id().to_owned()))
@@ -548,8 +571,8 @@ pub(crate) fn run_diff_with_match_hint(
     if o.open
         && let Some(path) = &html_path
     {
-        let absolute = resolve_path(io, path);
-        if let Err(error) = io.open_file(&absolute) {
+        let absolute = resolve_path(io, path)?;
+        if let Err(error) = io.open_file(absolute.as_ref()) {
             let text = format_warning(
                 &format!(
                     "Could not open the report ({error}). Open {} manually.",
@@ -886,4 +909,19 @@ pub fn run_apply(o: &ApplyCommandOptions, io: &mut dyn CliIo) -> CliResult<u8> {
         write_output_file(&ctx, io, &o.output, &text, &label)?;
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn writes_iso_timestamps() {
+        assert_eq!(iso_timestamp(UNIX_EPOCH), "1970-01-01T00:00:00.000Z");
+        let t = UNIX_EPOCH + Duration::from_millis(1_793_534_400_123);
+        assert_eq!(iso_timestamp(t), "2026-11-01T12:00:00.123Z");
+        let leap = UNIX_EPOCH + Duration::from_secs(951_782_400);
+        assert_eq!(iso_timestamp(leap), "2000-02-29T00:00:00.000Z");
+    }
 }

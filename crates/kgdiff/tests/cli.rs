@@ -23,7 +23,7 @@ fn zoo() -> MemoryIo {
     io().file("before.json", BEFORE).file("after.json", AFTER)
 }
 
-fn tty(mut io: MemoryIo, columns: Option<f64>) -> MemoryIo {
+fn tty(mut io: MemoryIo, columns: Option<usize>) -> MemoryIo {
     io.is_tty = true;
     io.columns = columns;
     io
@@ -146,13 +146,10 @@ fn keeps_every_line_within_the_terminal_width_cjk_included() {
     for columns in [50, 64, 80, 132] {
         let r = run_with(
             &d.argv(&["--locale", "zh-CN"]),
-            tty(io().var("NO_COLOR", "1"), Some(f64::from(columns))),
+            tty(io().var("NO_COLOR", "1"), Some(columns)),
         );
         for line in r.stdout.split('\n') {
-            assert!(
-                string_width(line) <= usize::try_from(columns.min(120)).unwrap(),
-                "{line}"
-            );
+            assert!(string_width(line) <= columns.min(120), "{line}");
         }
     }
 }
@@ -1211,7 +1208,7 @@ fn has_a_help_page_for_apply() {
 
 #[test]
 fn wraps_help_on_narrow_terminals_and_colors_it_on_a_tty() {
-    let r = run_with(&["--help"], tty(io(), Some(50.0)));
+    let r = run_with(&["--help"], tty(io(), Some(50)));
     assert!(r.stdout.contains(ESC));
     for line in strip_ansi(&r.stdout).split('\n') {
         assert!(string_width(line) <= 50, "{line}");
@@ -1724,7 +1721,7 @@ fn truncates_very_long_labels_to_the_terminal_width() {
                     format!("{{\"nodes\":[{{\"id\":\"x\",\"label\":\"{long}\"}}],\"edges\":[]}}"),
                 )
                 .var("NO_COLOR", "1"),
-            Some(70.0),
+            Some(70),
         ),
     );
     for line in r.stdout.split('\n') {

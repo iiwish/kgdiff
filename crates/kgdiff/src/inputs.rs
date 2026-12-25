@@ -41,8 +41,8 @@ pub struct RawInput {
 }
 
 /// `path` against the working directory.
-pub fn resolve_path(io: &dyn CliIo, path: &str) -> String {
-    paths::resolve(&io.cwd(), path)
+pub fn resolve_path(io: &dyn CliIo, path: &str) -> std::io::Result<String> {
+    Ok(paths::resolve(crate::io::path_str(&io.cwd())?, path))
 }
 
 /// The hint of an input file that does not exist.
@@ -282,15 +282,15 @@ pub fn read_input(
     } else {
         let display = sanitize(path);
         let where_ = format!("{role} \"{display}\"");
-        let absolute = resolve_path(io, path);
+        let absolute = resolve_path(io, path)?;
         // `None`: larger than the limit.
         let read = |io: &mut dyn CliIo| -> Result<Option<Vec<u8>>, std::io::Error> {
-            if let Some(stat) = io.stat(&absolute)?
+            if let Some(stat) = io.stat(absolute.as_ref())?
                 && stat.size > limit
             {
                 return Ok(None);
             }
-            io.read_file(&absolute).map(Some)
+            io.read_file(absolute.as_ref()).map(Some)
         };
         let bytes = match read(io) {
             Ok(Some(bytes)) => bytes,

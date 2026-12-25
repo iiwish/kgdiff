@@ -74,8 +74,8 @@ pub fn write_output_file(
     label: &str,
 ) -> CliResult<()> {
     let data = content.as_bytes();
-    let absolute = resolve_path(io, path);
-    if let Err(error) = io.write_file(&absolute, data) {
+    let absolute = resolve_path(io, path)?;
+    if let Err(error) = io.write_file(absolute.as_ref(), data) {
         let hint = match system_error_code(&error) {
             Some("ENOENT") => Some("Create the directory first."),
             Some("EISDIR") => Some("Pass a file name, not a directory."),
@@ -117,14 +117,14 @@ pub struct PathRole<'a> {
 /// the canonical directory and the case-folded name (on case-insensitive file systems `A.json`
 /// and `a.json` are one file; on others this only refuses outputs that differ in case alone).
 fn file_identity(io: &mut dyn CliIo, path: &str) -> CliResult<String> {
-    let absolute = resolve_path(io, path);
-    if let Some(stat) = io.stat(&absolute)? {
+    let absolute = resolve_path(io, path)?;
+    if let Some(stat) = io.stat(absolute.as_ref())? {
         return Ok(format!("inode:{}:{}", stat.dev, stat.ino));
     }
     let mut directory = paths::dirname(&absolute);
     // A missing directory makes the write fail later, with its own message.
-    if let Ok(real) = io.realpath(&directory) {
-        directory = real;
+    if let Ok(real) = io.realpath(directory.as_ref()) {
+        directory = crate::io::path_str(&real)?.to_owned();
     }
     let joined = paths::join(&directory, paths::basename(&absolute));
     Ok(format!("path:{}", kgdiff_core::text::to_lowercase(&joined)))
@@ -144,8 +144,8 @@ pub fn check_no_overwrite(
     for input in inputs {
         let Some(path) = used(input) else { continue };
         // Missing inputs are reported when they are read.
-        let absolute = resolve_path(io, path);
-        if io.stat(&absolute)?.is_some() {
+        let absolute = resolve_path(io, path)?;
+        if io.stat(absolute.as_ref())?.is_some() {
             input_ids.push((file_identity(io, path)?, input));
         }
     }
@@ -171,8 +171,9 @@ pub fn check_no_overwrite(
         }
         if let Some((_, other)) = output_ids.iter().find(|(o, _)| *o == id) {
             // Windows devices and pipes can share a synthetic identity. Check both paths.
-            if io.is_null_device(&resolve_path(io, path))
-                && used(other).is_some_and(|p| io.is_null_device(&resolve_path(io, p)))
+            if io.is_null_device(resolve_path(io, path)?.as_ref())
+                && let Some(p) = used(other)
+                && io.is_null_device(resolve_path(io, p)?.as_ref())
             {
                 continue;
             }

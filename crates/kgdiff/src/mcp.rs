@@ -32,6 +32,8 @@
 //! can read and act on, not a protocol error.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use kgdiff_core::js::{Object, Value, json};
 use kgdiff_core::model::{Hunk, HunkKind, ReplayPhase, UnionId};
@@ -623,17 +625,19 @@ type ToolOutcome = Result<(Vec<String>, Object), String>;
 fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
     let call = command_line(tool, arguments)?;
     // The texts, at the absolute path their name resolves to, where the pipeline reads them.
+    let cwd = io.cwd();
+    let cwd = crate::io::path_str(&cwd).map_err(|error| error.to_string())?;
     let texts: Vec<(String, Vec<u8>)> = call
         .texts
         .iter()
-        .map(|(name, text)| (resolve_path(&*io, name), text.as_bytes().to_vec()))
+        .map(|(name, text)| (paths::resolve(cwd, name), text.as_bytes().to_vec()))
         .collect();
     for (key, path) in &call.paths {
-        let absolute = resolve_path(&*io, path);
+        let absolute = paths::resolve(cwd, path);
         if let Some((name, _)) = call
             .texts
             .iter()
-            .find(|(name, _)| resolve_path(&*io, name) == absolute)
+            .find(|(name, _)| paths::resolve(cwd, name) == absolute)
         {
             return Err(format!(
                 "error: \"{key}\" is the file \"{path}\", the name the graph of \"{name}\" goes by in this call.\nhint: Pass that graph as text too, or the other one as a file."
@@ -678,7 +682,7 @@ fn run_tool(tool: Tool, arguments: &Object, io: &mut dyn CliIo) -> ToolOutcome {
                 } else {
                     format!(
                         "Check the path. Relative paths resolve against {}, the server's working directory. Use an absolute path or set the MCP server's working directory (cwd) to the directory containing your graphs.",
-                        io.cwd()
+                        io.cwd().display()
                     )
                 });
             }
@@ -1033,7 +1037,7 @@ fn write_report(
 ) -> CliResult<(Vec<String>, Object)> {
     run_diff_with_match_hint(options, io, r#"match: "similarity""#)?;
     let output = options.html.as_deref().unwrap_or_default();
-    let path = resolve_path(io, output);
+    let path = resolve_path(io, output)?;
     let text = format!("Wrote the report to {path}.");
     let structured = object([("path", path.into())]);
     Ok((vec![text, String::new()], structured))
@@ -1062,11 +1066,11 @@ impl Capture<'_> {
     }
 
     /// The index and bytes of the text served at `path`, if one is.
-    fn text(&self, path: &str) -> Option<(usize, &[u8])> {
+    fn text(&self, path: &Path) -> Option<(usize, &[u8])> {
         self.texts
             .iter()
             .enumerate()
-            .find(|(_, (at, _))| at == path)
+            .find(|(_, (at, _))| Path::new(at) == path)
             .map(|(i, (_, bytes))| (i, bytes.as_slice()))
     }
 }
@@ -1088,34 +1092,35 @@ impl CliIo for Capture<'_> {
             "stdin carries the MCP protocol",
         )))
     }
-    fn read_file(&mut self, path: &str) -> std::io::Result<Vec<u8>> {
+    fn read_file(&mut self, path: &Path) -> std::io::Result<Vec<u8>> {
         if let Some((_, bytes)) = self.text(path) {
             return Ok(bytes.to_vec());
         }
         self.inner.read_file(path)
     }
-    fn write_file(&mut self, path: &str, data: &[u8]) -> std::io::Result<()> {
+    fn write_file(&mut self, path: &Path, data: &[u8]) -> std::io::Result<()> {
         self.inner.write_file(path, data)
     }
     /// A text's size is what the input size limit checks; its identity is one no file has, so
     /// that an output of the same name is refused as one of the inputs.
-    fn stat(&mut self, path: &str) -> std::io::Result<Option<FileStat>> {
+    fn stat(&mut self, path: &Path) -> std::io::Result<Option<FileStat>> {
         if let Some((index, bytes)) = self.text(path) {
             return Ok(Some(FileStat {
                 dev: u64::MAX,
+                modified: None,
                 ino: u64::try_from(index).unwrap_or(u64::MAX),
                 size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
             }));
         }
         self.inner.stat(path)
     }
-    fn realpath(&mut self, path: &str) -> std::io::Result<String> {
+    fn realpath(&mut self, path: &Path) -> std::io::Result<PathBuf> {
         if self.text(path).is_some() {
             return Ok(path.to_owned());
         }
         self.inner.realpath(path)
     }
-    fn cwd(&self) -> String {
+    fn cwd(&self) -> PathBuf {
         self.inner.cwd()
     }
     fn is_tty(&self) -> bool {
@@ -1127,19 +1132,19 @@ impl CliIo for Capture<'_> {
     fn stdin_is_tty(&self) -> bool {
         false
     }
-    fn columns(&self) -> Option<f64> {
+    fn columns(&self) -> Option<usize> {
         None
     }
     fn runtime(&self) -> Option<String> {
         self.inner.runtime()
     }
-    fn now(&mut self) -> std::io::Result<String> {
+    fn now(&mut self) -> std::io::Result<SystemTime> {
         self.inner.now()
     }
-    fn make_temp_dir(&mut self) -> std::io::Result<String> {
+    fn make_temp_dir(&mut self) -> std::io::Result<PathBuf> {
         self.inner.make_temp_dir()
     }
-    fn open_file(&mut self, _path: &str) -> std::io::Result<()> {
+    fn open_file(&mut self, _path: &Path) -> std::io::Result<()> {
         Err(std::io::Error::other("kgdiff mcp opens nothing"))
     }
     fn viewer_bundle(

@@ -235,19 +235,17 @@ fn escapes_script_terminators_and_comment_openers_in_the_inlined_bundles() {
 
 #[test]
 fn is_byte_identical_for_identical_input_with_reproducible() {
-    let at = |now: &str, extra: &[&str]| {
+    use std::time::{Duration, UNIX_EPOCH};
+    let at = |now, extra: &[&str]| {
         let mut io = files();
-        io.now = Ok(now.to_owned());
+        io.now = Ok(UNIX_EPOCH + Duration::from_secs(now));
         report_with(extra, io)
     };
-    let first = at("2020-01-01T00:00:00.000Z", &["--reproducible"]);
-    let second = at("2030-06-15T08:30:00.000Z", &["--reproducible"]);
+    let first = at(1_577_836_800, &["--reproducible"]);
+    let second = at(1_907_742_600, &["--reproducible"]);
     assert_eq!(first, second);
     assert!(!first.contains("generatedAt"));
-    assert!(
-        at("2030-06-15T08:30:00.000Z", &[])
-            .contains("\"generatedAt\":\"2030-06-15T08:30:00.000Z\"")
-    );
+    assert!(at(1_907_742_600, &[]).contains("\"generatedAt\":\"2030-06-15T08:30:00.000Z\""));
 }
 
 #[test]

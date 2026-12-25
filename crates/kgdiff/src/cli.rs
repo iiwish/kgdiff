@@ -24,7 +24,7 @@ fn dispatch(argv: &[String], io: &mut dyn CliIo) -> CliResult<u8> {
         Command::Help { topic, color } => {
             let paint = painter(color, io, io.is_tty());
             let width = match io.columns() {
-                Some(c) if io.is_tty() && c > 0.0 => kgdiff_core::util::f64_to_count(c),
+                Some(c) if io.is_tty() && c > 0 => c,
                 _ => 80,
             };
             io.write_stdout(&render_help(topic, VERSION, &paint, width));

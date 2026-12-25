@@ -4,6 +4,8 @@
 mod common;
 
 use common::{io, re, run, run_with};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 fn url_in(stderr: &str) -> String {
     re(r"https://github\.com/iiwish/kgdiff/issues/new\?\S+")
@@ -108,19 +110,19 @@ impl kgdiff::io::CliIo for Panicking {
     fn read_stdin(&mut self, max: u64) -> Result<Vec<u8>, kgdiff::io::StdinError> {
         self.0.read_stdin(max)
     }
-    fn read_file(&mut self, path: &str) -> std::io::Result<Vec<u8>> {
+    fn read_file(&mut self, path: &Path) -> std::io::Result<Vec<u8>> {
         self.0.read_file(path)
     }
-    fn write_file(&mut self, path: &str, data: &[u8]) -> std::io::Result<()> {
+    fn write_file(&mut self, path: &Path, data: &[u8]) -> std::io::Result<()> {
         self.0.write_file(path, data)
     }
-    fn stat(&mut self, path: &str) -> std::io::Result<Option<kgdiff::io::FileStat>> {
+    fn stat(&mut self, path: &Path) -> std::io::Result<Option<kgdiff::io::FileStat>> {
         self.0.stat(path)
     }
-    fn realpath(&mut self, path: &str) -> std::io::Result<String> {
+    fn realpath(&mut self, path: &Path) -> std::io::Result<PathBuf> {
         self.0.realpath(path)
     }
-    fn cwd(&self) -> String {
+    fn cwd(&self) -> PathBuf {
         self.0.cwd()
     }
     fn is_tty(&self) -> bool {
@@ -132,19 +134,19 @@ impl kgdiff::io::CliIo for Panicking {
     fn stdin_is_tty(&self) -> bool {
         false
     }
-    fn columns(&self) -> Option<f64> {
+    fn columns(&self) -> Option<usize> {
         None
     }
     fn runtime(&self) -> Option<String> {
         self.0.runtime()
     }
-    fn now(&mut self) -> std::io::Result<String> {
+    fn now(&mut self) -> std::io::Result<SystemTime> {
         panic!("the clock broke")
     }
-    fn make_temp_dir(&mut self) -> std::io::Result<String> {
+    fn make_temp_dir(&mut self) -> std::io::Result<PathBuf> {
         self.0.make_temp_dir()
     }
-    fn open_file(&mut self, path: &str) -> std::io::Result<()> {
+    fn open_file(&mut self, path: &Path) -> std::io::Result<()> {
         self.0.open_file(path)
     }
     fn viewer_bundle(

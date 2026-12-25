@@ -7,12 +7,20 @@
 //! [`crate::cli::run`] runs in memory in tests (captured streams, in-memory files, a fixed clock,
 //! injected viewer bundles) and for real in the binary ([`crate::system::SystemIo`]).
 //!
-//! Paths are strings: the CLI resolves them against [`CliIo::cwd`]
+//! The CLI resolves path arguments against [`CliIo::cwd`]
 //! ([`crate::paths::resolve`]) before it hands them to the file system methods, which get
 //! absolute paths only.
 
 use std::borrow::Cow;
 use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// The CLI's lexical path operations and report URLs require UTF-8.
+pub(crate) fn path_str(path: &Path) -> io::Result<&str> {
+    path.to_str()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path is not valid UTF-8"))
+}
 
 /// Environment variables.
 pub trait Env {
@@ -31,12 +39,19 @@ pub struct FileStat {
     pub ino: u64,
     /// The size in bytes.
     pub size: u64,
+    /// Last modification time, when available.
+    pub modified: Option<SystemTime>,
 }
 
 impl FileStat {
     /// The device, inode and size of a file.
     pub fn new(dev: u64, ino: u64, size: u64) -> FileStat {
-        FileStat { dev, ino, size }
+        FileStat {
+            dev,
+            ino,
+            size,
+            modified: None,
+        }
     }
 }
 
@@ -115,7 +130,7 @@ pub trait CliIo: Env {
     /// # Errors
     ///
     /// An I/O error when the file cannot be read.
-    fn read_file(&mut self, path: &str) -> io::Result<Vec<u8>>;
+    fn read_file(&mut self, path: &Path) -> io::Result<Vec<u8>>;
     /// Creates or replaces a file atomically: a temporary file in the same directory renamed
     /// over `path` (readers never see a half-written file; a link at `path` is replaced, not
     /// written through). An existing `path` that is neither a regular file nor a directory
@@ -124,17 +139,17 @@ pub trait CliIo: Env {
     /// # Errors
     ///
     /// An I/O error when the file cannot be written.
-    fn write_file(&mut self, path: &str, data: &[u8]) -> io::Result<()>;
+    fn write_file(&mut self, path: &Path, data: &[u8]) -> io::Result<()>;
     /// Stat following links; `None` when nothing exists at `path` (or a component is not a
     /// directory).
     ///
     /// # Errors
     ///
     /// An I/O error other than the file not existing.
-    fn stat(&mut self, path: &str) -> io::Result<Option<FileStat>>;
+    fn stat(&mut self, path: &Path) -> io::Result<Option<FileStat>>;
     /// True only for a null device that discards writes. Hosts without one refuse all
     /// duplicate output paths, even if an ordinary file is named `NUL` or `/dev/null`.
-    fn is_null_device(&self, _path: &str) -> bool {
+    fn is_null_device(&self, _path: &Path) -> bool {
         false
     }
     /// The canonical absolute path (links resolved); an error when `path` does not exist.
@@ -142,9 +157,9 @@ pub trait CliIo: Env {
     /// # Errors
     ///
     /// An I/O error when `path` does not exist or cannot be resolved.
-    fn realpath(&mut self, path: &str) -> io::Result<String>;
+    fn realpath(&mut self, path: &Path) -> io::Result<PathBuf>;
     /// The directory relative paths are resolved against.
-    fn cwd(&self) -> String;
+    fn cwd(&self) -> PathBuf;
     /// Whether stdout is a terminal.
     fn is_tty(&self) -> bool;
     /// Whether stderr is a terminal (colours of errors and notices).
@@ -152,27 +167,27 @@ pub trait CliIo: Env {
     /// Whether stdin is a terminal (nothing piped in).
     fn stdin_is_tty(&self) -> bool;
     /// The terminal width of stdout, when known.
-    fn columns(&self) -> Option<f64>;
+    fn columns(&self) -> Option<usize>;
     /// The platform, for bug reports (`darwin arm64, …`); `None` names only the version.
     fn runtime(&self) -> Option<String>;
-    /// The current time as an ISO 8601 UTC timestamp with milliseconds (`2026-11-01T12:00:00.000Z`), for the `generatedAt` of reports.
+    /// The current time for the `generatedAt` of reports.
     ///
     /// # Errors
     ///
     /// An I/O error when the clock cannot be read.
-    fn now(&mut self) -> io::Result<String>;
+    fn now(&mut self) -> io::Result<SystemTime>;
     /// A fresh private directory, for reports opened with `--open` and no `-o`.
     ///
     /// # Errors
     ///
     /// An I/O error when the directory cannot be created.
-    fn make_temp_dir(&mut self) -> io::Result<String>;
+    fn make_temp_dir(&mut self) -> io::Result<PathBuf>;
     /// Opens a file with the platform's default application (the browser, for HTML).
     ///
     /// # Errors
     ///
     /// An I/O error when the file cannot be opened.
-    fn open_file(&mut self, path: &str) -> io::Result<()>;
+    fn open_file(&mut self, path: &Path) -> io::Result<()>;
     /// The source of a viewer bundle, or a `viewer-missing` error.
     ///
     /// # Errors
