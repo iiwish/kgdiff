@@ -230,29 +230,58 @@ pub fn iso_timestamp(time: SystemTime) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
 }
 
-/// The command that opens a file with the default application.
-fn open_command(path: &str) -> Command {
-    if cfg!(target_os = "macos") {
-        let mut c = Command::new("open");
-        c.arg(path);
-        c
-    } else if cfg!(windows) {
-        #[cfg_attr(not(windows), allow(unused_mut))]
-        let mut c = Command::new("cmd");
-        // `start` takes its first quoted argument as a window title, hence the empty "". With
-        // /s, cmd strips the outer quotes and runs the rest verbatim.
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            c.raw_arg("/d /s /c")
-                .raw_arg(format!("\"start \"\" \"{path}\"\""));
+/// Keep the DLL entry point fixed. Pass a single file URI so even a path with
+/// spaces, commas or literal %NAME% needs no quoting or shell expansion.
+fn windows_open_command(system_root: &std::path::Path, path: &str) -> io::Result<Command> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid Windows report path");
+    let path = path.replace('\\', "/");
+    let (mut uri, rest) = if let Some(unc) = path.strip_prefix("//") {
+        let (host, share) = unc.split_once('/').ok_or_else(invalid)?;
+        if matches!(host, "" | "." | "..") || share.is_empty() || share.starts_with('/') {
+            return Err(invalid());
         }
-        c
+        (String::from("file://"), unc)
+    } else if let [drive, b':', b'/', ..] = path.as_bytes()
+        && drive.is_ascii_alphabetic()
+    {
+        (format!("file:///{}:/", char::from(*drive)), &path[3..])
     } else {
-        let mut c = Command::new("xdg-open");
-        c.arg(path);
-        c
+        return Err(invalid());
+    };
+    for byte in rest.bytes() {
+        match byte {
+            0..=31 | b'<' | b'>' | b':' | b'"' | b'|' | b'?' | b'*' => return Err(invalid()),
+            b'/' | b'-' | b'.' | b'_' | b'~' | b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' => {
+                uri.push(char::from(byte));
+            }
+            _ => {
+                use std::fmt::Write as _;
+                write!(uri, "%{byte:02X}").expect("writing to a string cannot fail");
+            }
+        }
     }
+    let mut command = Command::new(system_root.join("System32").join("rundll32.exe"));
+    command.arg("url.dll,FileProtocolHandler").arg(uri);
+    Ok(command)
+}
+
+/// The command that opens a file with the default application.
+fn open_command(path: &str) -> io::Result<Command> {
+    if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot")
+            .filter(|root| std::path::Path::new(root).is_absolute())
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "missing Windows system root")
+            })?;
+        return windows_open_command(std::path::Path::new(&root), path);
+    }
+    let mut command = Command::new(if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    });
+    command.arg(path);
+    Ok(command)
 }
 
 impl CliIo for SystemIo {
@@ -397,7 +426,7 @@ impl CliIo for SystemIo {
     }
 
     fn open_file(&mut self, path: &str) -> io::Result<()> {
-        let mut command = open_command(path);
+        let mut command = open_command(path)?;
         let program = command.get_program().to_string_lossy().into_owned();
         command
             .stdin(Stdio::null())
@@ -435,6 +464,47 @@ impl CliIo for SystemIo {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn windows_opener_passes_one_literal_file_uri() {
+        let root = std::path::Path::new(r"C:\Windows");
+        for (path, uri) in [
+            (
+                r"C:\reports\-%TEMP% & #1,图.html",
+                "file:///C:/reports/-%25TEMP%25%20%26%20%231%2C%E5%9B%BE.html",
+            ),
+            (r"\\server\share\%20.html", "file://server/share/%2520.html"),
+            ("D:/-report.html", "file:///D:/-report.html"),
+        ] {
+            let command = windows_open_command(root, path).unwrap();
+            assert_eq!(
+                command.get_program(),
+                root.join("System32").join("rundll32.exe")
+            );
+            assert!(command.get_args().eq(["url.dll,FileProtocolHandler", uri]));
+        }
+    }
+
+    #[test]
+    fn windows_opener_rejects_invalid_paths_and_switches() {
+        let root = std::path::Path::new(r"C:\Windows");
+        for path in [
+            r#"C:\reports\a"b.html"#,
+            r"C:\reports\a|b.html",
+            "C:\\a\nb.html",
+            "/select,report.html",
+            "-report.html",
+            "C:report.html",
+            r"\\.\pipe\report",
+            "https://example.org/report.html",
+        ] {
+            assert_eq!(
+                windows_open_command(root, path).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput,
+                "{path}"
+            );
+        }
+    }
 
     #[test]
     fn writes_iso_timestamps() {
