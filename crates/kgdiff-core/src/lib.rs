@@ -34,7 +34,7 @@
 //! let result = diff(&before, &after, &DiffOptions::default())?;
 //!
 //! assert_eq!(result.stats.nodes.modified, 1);
-//! let (title, _subtitle) = format_hunk(&result.hunks[0], &result, Locale::En)?;
+//! let (title, _subtitle) = format_hunk(&result.hunks()[0], &result, Locale::En)?;
 //! assert_eq!(title, "Renamed “Ada” → “Ada Lovelace”");
 //!
 //! // The kgdiff.diff document, as `kgdiff --json` writes it.
@@ -86,7 +86,7 @@
 //! # let text = json::to_string(&diff_to_json(&diff(&before, &after, &DiffOptions::default())?));
 //! // `text` is a kgdiff.diff document, as `kgdiff --json` writes it.
 //! let result = diff_from_json(&json::parse(&text)?)?;
-//! for hunk in &result.hunks {
+//! for hunk in result.hunks() {
 //!     let (title, subtitle) = format_hunk(hunk, &result, Locale::ZhCn)?;
 //!     println!("{title} · {subtitle}");
 //! }

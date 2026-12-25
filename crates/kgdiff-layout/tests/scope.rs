@@ -12,7 +12,7 @@ use support::{EdgeSpec, GraphSpec, NodeSpec, changes, english_label, tree};
 /// Neighbours over both versions of every edge.
 fn neighbours(diff: &DiffResult) -> BTreeMap<String, BTreeSet<String>> {
     let mut out: BTreeMap<String, BTreeSet<String>> = diff
-        .nodes
+        .nodes()
         .iter()
         .map(|n| (n.id.to_string(), BTreeSet::new()))
         .collect();
@@ -27,7 +27,7 @@ fn neighbours(diff: &DiffResult) -> BTreeMap<String, BTreeSet<String>> {
             set.insert(a.to_owned());
         }
     };
-    for e in &diff.edges {
+    for e in diff.edges() {
         link(&e.source, &e.target);
         link(
             e.source_before.as_ref().unwrap_or(&e.source),
@@ -42,17 +42,17 @@ fn neighbours(diff: &DiffResult) -> BTreeMap<String, BTreeSet<String>> {
 fn expected_scope(diff: &DiffResult, hops: usize, hub_degree: usize) -> BTreeSet<String> {
     let adj = neighbours(diff);
     let degree: BTreeMap<String, usize> = diff
-        .nodes
+        .nodes()
         .iter()
         .map(|n| (n.id.to_string(), n.degree.before.max(n.degree.after)))
         .collect();
     let mut distance: BTreeMap<String, usize> = BTreeMap::new();
-    for n in &diff.nodes {
+    for n in diff.nodes() {
         if n.status != ChangeStatus::Unchanged {
             distance.insert(n.id.to_string(), 0);
         }
     }
-    for e in &diff.edges {
+    for e in diff.edges() {
         if e.status == ChangeStatus::Unchanged {
             continue;
         }

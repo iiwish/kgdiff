@@ -443,7 +443,7 @@ pub(crate) fn run_diff_with_match_hint(
     let matched = stats.nodes.modified + stats.nodes.unchanged;
     if result.options.r#match.strategy == MatchStrategy::Auto
         && matched >= 10
-        && matched == result.matches.len()
+        && matched == result.matches().len()
         && stats.facets[FacetKind::Rekey.index()] >= matched - matched / 5
     {
         let hint = if ctx.locale == Locale::ZhCn {

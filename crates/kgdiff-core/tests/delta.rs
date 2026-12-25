@@ -165,13 +165,13 @@ fn parallel_copies_pair_exact_then_visible_content_and_keep_the_full_delta() {
     for (after, changes) in [(copies("other", "keep"), 0), (copies("changed", "keep"), 1)] {
         let d = diff(&before, &after, &options).unwrap();
         assert_eq!(
-            d.edges
+            d.edges()
                 .iter()
                 .filter(|e| e.status == ChangeStatus::Modified)
                 .count(),
             changes
         );
-        assert_eq!(d.hunks.len(), changes);
+        assert_eq!(d.hunks().len(), changes);
         assert!(!d.delta.ops.is_empty());
         let (there, skipped) = apply_delta(&d.before, &d.delta, ApplyOptions::default()).unwrap();
         assert!(skipped.is_empty());

@@ -65,7 +65,7 @@ fn check_partition(d: &DiffResult) -> Result<(), TestCaseError> {
     let mut node_owner: Lookup<String, String> = Lookup::new();
     let mut edge_owner: Lookup<String, String> = Lookup::new();
     let mut op_owner: Lookup<usize, String> = Lookup::new();
-    for h in &d.hunks {
+    for h in d.hunks() {
         prop_assert!(!h.nodes.is_empty() || !h.edges.is_empty());
         for id in &h.nodes {
             prop_assert!(
@@ -93,7 +93,7 @@ fn check_partition(d: &DiffResult) -> Result<(), TestCaseError> {
             prop_assert_eq!(&h.nodes[0], &h.anchor);
         }
     }
-    for n in &d.nodes {
+    for n in d.nodes() {
         let owner = node_owner.get(n.id.as_str()).map(String::as_str);
         if n.status == ChangeStatus::Unchanged {
             prop_assert!(n.hunk.is_none());
@@ -102,7 +102,7 @@ fn check_partition(d: &DiffResult) -> Result<(), TestCaseError> {
             prop_assert!(n.hunk.is_some());
         }
     }
-    for e in &d.edges {
+    for e in d.edges() {
         let owner = edge_owner.get(e.id.as_str()).map(String::as_str);
         if e.status == ChangeStatus::Unchanged {
             prop_assert!(e.hunk.is_none());
@@ -112,14 +112,14 @@ fn check_partition(d: &DiffResult) -> Result<(), TestCaseError> {
     }
     prop_assert_eq!(
         node_owner.len(),
-        d.nodes
+        d.nodes()
             .iter()
             .filter(|n| n.status != ChangeStatus::Unchanged)
             .count()
     );
     prop_assert_eq!(
         edge_owner.len(),
-        d.edges
+        d.edges()
             .iter()
             .filter(|e| e.status != ChangeStatus::Unchanged)
             .count()
@@ -140,7 +140,7 @@ fn check_partition(d: &DiffResult) -> Result<(), TestCaseError> {
             );
         }
     }
-    prop_assert!(d.hunks.iter().enumerate().all(|(i, h)| h.order == i));
+    prop_assert!(d.hunks().iter().enumerate().all(|(i, h)| h.order == i));
     Ok(())
 }
 
@@ -152,9 +152,9 @@ proptest! {
         let value = g.to_value();
         let d = diff(&value, &value, &options).unwrap();
         prop_assert!(d.delta.ops.is_empty());
-        prop_assert!(d.hunks.is_empty());
+        prop_assert!(d.hunks().is_empty());
         prop_assert!(d.stats.identical);
-        prop_assert!(d.nodes.iter().all(|n| n.status == ChangeStatus::Unchanged));
+        prop_assert!(d.nodes().iter().all(|n| n.status == ChangeStatus::Unchanged));
     }
 
     #[test]
@@ -212,7 +212,7 @@ fn apply_hunk_by_hunk(d: &DiffResult) -> Result<kgdiff_core::KGraph, TestCaseErr
         Ok(())
     };
     let owned: Lookup<usize, ()> =
-        d.hunks
+        d.hunks()
             .iter()
             .flat_map(|h| h.ops.iter())
             .fold(Lookup::new(), |mut set, &i| {
@@ -224,7 +224,7 @@ fn apply_hunk_by_hunk(d: &DiffResult) -> Result<kgdiff_core::KGraph, TestCaseErr
         .collect();
     step(&mut graph, &free)?;
     let mut applied: Lookup<String, ()> = Lookup::new();
-    for h in &d.hunks {
+    for h in d.hunks() {
         for r in &h.requires {
             prop_assert!(applied.contains_key(r.as_str()), "{} requires {}", h.id, r);
         }
@@ -265,11 +265,11 @@ proptest! {
         prop_assert_eq!(bytes(&back), text.clone());
         prop_assert_eq!(hash_graph(&back.before), hash_graph(&d.before));
         prop_assert_eq!(hash_graph(&back.after), hash_graph(&d.after));
-        for n in &d.nodes {
+        for n in d.nodes() {
             let read = back.node(&n.id).unwrap();
             prop_assert_eq!((&read.status, &read.facets, &read.hunk, &read.label, &read.degree), (&n.status, &n.facets, &n.hunk, &n.label, &n.degree));
         }
-        for e in &d.edges {
+        for e in d.edges() {
             let read = back.edge(&e.id).unwrap();
             prop_assert_eq!((&read.status, &read.facets, &read.hunk, &read.predicate, &read.before_key, &read.after_key), (&e.status, &e.facets, &e.hunk, &e.predicate, &e.before_key, &e.after_key));
         }

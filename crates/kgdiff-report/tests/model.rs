@@ -34,7 +34,7 @@ fn hunk<'a>(
     kind: Option<&str>,
 ) -> &'a kgdiff_core::model::Hunk {
     result
-        .hunks
+        .hunks()
         .iter()
         .find(|h| h.anchor.as_str() == anchor && kind.is_none_or(|k| h.kind.as_str() == k))
         .unwrap_or_else(|| panic!("no hunk for {anchor}"))
@@ -46,7 +46,7 @@ fn hunk_kinds_have_the_scene_families() {
     let result = zoo();
     let family = |kind: &str| {
         result
-            .hunks
+            .hunks()
             .iter()
             .find(|h| h.kind.as_str() == kind && h.kind.as_str() != "modify")
             .map(hunk_family)
@@ -83,7 +83,11 @@ fn names_renames_additions_and_removals() {
         "D"
     );
     assert_eq!(hunk_glyph(hunk(&result, "gone", Some("remove"))), "−");
-    if let Some(relations) = result.hunks.iter().find(|h| h.kind.as_str() == "relations") {
+    if let Some(relations) = result
+        .hunks()
+        .iter()
+        .find(|h| h.kind.as_str() == "relations")
+    {
         assert_eq!(name_status(relations, &result), "E");
         assert_eq!(hunk_family(relations), ChangeFamily::Structure);
     }
@@ -93,14 +97,14 @@ fn names_renames_additions_and_removals() {
 fn counts_hunks_and_changed_elements_per_phase() {
     let result = zoo();
     let ov = overview(&result);
-    assert_eq!(ov.hunks, result.hunks.len());
+    assert_eq!(ov.hunks, result.hunks().len());
     let changed = result
-        .nodes
+        .nodes()
         .iter()
         .filter(|n| n.status.as_str() != "unchanged")
         .count()
         + result
-            .edges
+            .edges()
             .iter()
             .filter(|e| e.status.as_str() != "unchanged")
             .count();

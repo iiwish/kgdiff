@@ -20,7 +20,7 @@ use kgdiff_core::js::{IndexMap, JsStr, Value, json};
 use kgdiff_core::model::{Point, UnionId};
 use kgdiff_core::{
     DiffOptions, DiffResult, EdgeIdentity, KGraph, MatchStrategy, NormalizeOptions, Result,
-    diff_graphs, normalize, resolve_options,
+    diff_from_json, diff_graphs, diff_to_json, normalize, resolve_options,
 };
 use kgdiff_layout::{
     LayoutOptions, LayoutResult, LayoutScope, LayoutStrategy, layout_after, layout_diff,
@@ -39,7 +39,7 @@ fn diff_on_by_hand(
     options: &LayoutOptions,
 ) -> Result<LayoutResult> {
     let mut pinned: IndexMap<UnionId, Point> = IndexMap::default();
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         let in_before = node.before_id.as_ref();
         if let Some(position) = in_before.and_then(|id| previous.positions.get(id.as_str())) {
             pinned.insert(node.id.clone(), *position);
@@ -316,10 +316,10 @@ fn walk(pair: &Pair, previous: &LayoutResult, options: &LayoutOptions) -> (Maps,
     assert!(both.hidden.is_empty(), "{what}");
     assert_eq!(
         sorted(both.positions.keys()),
-        sorted(diff.nodes.iter().map(|node| &node.id)),
+        sorted(diff.nodes().iter().map(|node| &node.id)),
         "{what}: every union node has a position"
     );
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         let at = both.positions[node.id.as_str()];
         if options.pinned.contains_key(node.id.as_str()) {
             assert!(
@@ -372,7 +372,7 @@ fn walk(pair: &Pair, previous: &LayoutResult, options: &LayoutOptions) -> (Maps,
         sorted(pair.after.nodes().map(|n| n.id())),
         "{what}: every after node has a position"
     );
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         let Some(after) = &node.after_id else {
             assert!(
                 !next.positions.contains_key(node.id.as_str()),
@@ -402,8 +402,8 @@ fn walk(pair: &Pair, previous: &LayoutResult, options: &LayoutOptions) -> (Maps,
 /// No new node on a removed one: the reason the diff is laid out before the after version.
 fn check_cleared(what: &str, maps: &Maps, seen: &mut Seen) {
     let Maps { diff, both, .. } = maps;
-    for added in diff.nodes.iter().filter(|n| n.before_id.is_none()) {
-        for removed in diff.nodes.iter().filter(|n| n.after_id.is_none()) {
+    for added in diff.nodes().iter().filter(|n| n.before_id.is_none()) {
+        for removed in diff.nodes().iter().filter(|n| n.after_id.is_none()) {
             let gap = gap(both, added.id.as_str(), removed.id.as_str());
             assert!(
                 gap >= 0.0,
@@ -477,7 +477,7 @@ fn keeps_the_previous_map_with_other_options_and_the_callers_pins() {
         let previous = shifted(&first_map(&pair.before));
         let diff = pair.diff();
         let first = |keep: fn(&kgdiff_core::model::UnionNode) -> bool| {
-            diff.nodes.iter().find(|node| keep(node)).map(|n| &n.id)
+            diff.nodes().iter().find(|node| keep(node)).map(|n| &n.id)
         };
         let picked = [
             first(|n| n.before_id.is_some() && n.after_id.is_some()),
@@ -605,9 +605,11 @@ fn an_id_given_to_another_node_does_not_carry_the_old_position() {
 /// apart here on a diff whose union ids were changed by hand.
 #[test]
 fn the_after_version_is_keyed_by_after_id_whatever_the_union_id() {
-    let pair = renumbered();
+    // Isolated unchanged nodes have no edge or hunk references to rewrite.
+    let graph = r#"{"nodes":[{"id":"a"},{"id":"b"}],"edges":[]}"#;
+    let pair = pair("isolated", graph, graph, MatchStrategy::Id);
     let previous = first_map(&pair.before);
-    let mut diff = pair.diff();
+    let diff = pair.diff();
     let both = layout_diff_on(&diff, &previous, &LayoutOptions::default()).unwrap();
     let expected = layout_after(&diff, &both, &LayoutOptions::default()).unwrap();
 
@@ -618,9 +620,20 @@ fn the_after_version_is_keyed_by_after_id_whatever_the_union_id() {
         .iter()
         .map(|(id, p)| (renamed(id), *p))
         .collect();
-    for node in &mut diff.nodes {
-        node.id = renamed(&node.id);
+    let Value::Object(mut document) = diff_to_json(&diff) else {
+        unreachable!()
+    };
+    let Some(Value::Array(nodes)) = document.get_mut("nodes") else {
+        unreachable!()
+    };
+    for node in nodes {
+        let Value::Object(node) = node else {
+            unreachable!()
+        };
+        let id = node.get("id").unwrap().as_js_str().unwrap();
+        node.insert("id", renamed(id));
     }
+    let diff = diff_from_json(&Value::Object(document)).unwrap();
     let next = layout_after(&diff, &moved, &LayoutOptions::default()).unwrap();
     assert_eq!(next, expected);
     assert_eq!(
@@ -672,10 +685,10 @@ fn a_node_the_previous_layout_does_not_place_is_placed() {
         both,
         diff_on_by_hand(&diff, &partial, &LayoutOptions::default()).unwrap()
     );
-    assert_eq!(both.positions.len(), diff.nodes.len());
+    assert_eq!(both.positions.len(), diff.nodes().len());
     assert_eq!(both.stats.strategy, LayoutStrategy::Anchored);
     let mut placed = 0;
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         let Some(before) = &node.before_id else {
             continue;
         };
@@ -762,7 +775,7 @@ fn every_node_is_in_scope_whatever_the_threshold() {
     // Left to itself, `layout_diff` lays out the changes only.
     let trapped = layout_diff(&diff, &small_threshold).unwrap();
     assert_eq!(trapped.scope, LayoutScope::Changes);
-    assert!(trapped.positions.len() < diff.nodes.len());
+    assert!(trapped.positions.len() < diff.nodes().len());
 
     let both = layout_diff_on(&diff, &previous, &small_threshold).unwrap();
     assert_eq!(both.scope, LayoutScope::All);
@@ -933,9 +946,9 @@ fn rejects_a_layout_that_does_not_place_the_after_version() {
     changes.scope = Some(LayoutScope::Changes);
     changes.context_hops = Some(0);
     let focused = layout_diff(&diff, &changes).unwrap();
-    assert!(focused.positions.len() < diff.nodes.len());
+    assert!(focused.positions.len() < diff.nodes().len());
     let missing = diff
-        .nodes
+        .nodes()
         .iter()
         .find(|n| n.after_id.is_some() && !focused.positions.contains_key(n.id.as_str()))
         .unwrap();
@@ -961,7 +974,7 @@ fn rejects_a_layout_that_does_not_place_the_after_version() {
     // A removed node needs none.
     let mut without_removed = both.clone();
     without_removed.positions = diff
-        .nodes
+        .nodes()
         .iter()
         .filter(|n| n.after_id.is_some())
         .map(|n| (n.id.clone(), both.positions[n.id.as_str()]))

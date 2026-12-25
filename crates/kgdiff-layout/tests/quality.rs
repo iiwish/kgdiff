@@ -112,7 +112,7 @@ fn partner_distances(
     layout: &kgdiff_layout::LayoutResult,
 ) -> (Vec<f64>, Vec<f64>) {
     let (mut merges, mut splits) = (Vec::new(), Vec::new());
-    for node in &diff.nodes {
+    for node in diff.nodes() {
         for facet in &node.facets {
             let (list, partner) = match facet {
                 NodeFacet::MergedInto { target, .. } => (&mut merges, target),
@@ -271,7 +271,7 @@ fn lays_out_a_real_diff_readably() {
     let (before, after) = ontology(21);
     let result = diff(&before, &after);
     let layout = layout_diff(&result, &plain()).unwrap();
-    assert_eq!(layout.positions.len(), result.nodes.len());
+    assert_eq!(layout.positions.len(), result.nodes().len());
     let q = quality(&result, &layout, 12.0);
     assert!(!q.has_nan);
     assert!(q.min_clearance >= 0.0);
@@ -335,8 +335,8 @@ fn focuses_on_changes_and_expands_them_without_moving_anything() {
     let mut options = LayoutOptions::default();
     options.scope = Some(LayoutScope::Changes);
     let focused = layout_diff(&result, &options).unwrap();
-    assert!(focused.positions.len() < result.nodes.len());
-    for hunk in &result.hunks {
+    assert!(focused.positions.len() < result.nodes().len());
+    for hunk in result.hunks() {
         for id in hunk.nodes.iter().chain(&hunk.context) {
             assert!(focused.positions.contains_key(id.as_str()), "{id}");
         }

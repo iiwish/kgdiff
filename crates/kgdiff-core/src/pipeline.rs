@@ -47,13 +47,7 @@ impl Ctx<'_> {
 /// The result of `diff`: both normalized graphs, the union of their nodes and edges with their
 /// changes, the hunks, the matches, the delta and the statistics (`DiffResult`).
 ///
-/// The lookups ([`DiffResult::node`], [`DiffResult::node_by_before`],
-/// [`DiffResult::node_by_after`], [`DiffResult::edge`], [`DiffResult::hunk`] and
-/// [`DiffResult::edges_of`]) index `nodes`, `edges` and `hunks` as they are at the first lookup
-/// of each. Changing those vectors afterwards makes lookups miss: an element that moved, was
-/// removed or was added is not found. A lookup never panics and never returns an element other
-/// than the one asked for (for `edges_of`, an edge that touches the node). A later release reads
-/// these fields through accessors instead.
+/// Node, edge and hunk lookups build their indexes on first use.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DiffResult {
@@ -63,16 +57,11 @@ pub struct DiffResult {
     pub after: KGraph,
     /// The options the diff ran with, every default filled in.
     pub options: DiffOptions,
-    /// Sorted by id.
-    pub nodes: Vec<UnionNode>,
-    /// Sorted by id.
-    pub edges: Vec<UnionEdge>,
-    /// Sorted by `order`.
-    pub hunks: Vec<Hunk>,
-    /// The matches not implied by equal ids (methods `hint` and `similarity`), sorted by `after`.
-    pub matches: Vec<NodeMatch>,
-    /// Plausible pairings that were not applied, sorted by score.
-    pub suggestions: Vec<MatchSuggestion>,
+    pub(crate) nodes: Vec<UnionNode>,
+    pub(crate) edges: Vec<UnionEdge>,
+    pub(crate) hunks: Vec<Hunk>,
+    pub(crate) matches: Vec<NodeMatch>,
+    pub(crate) suggestions: Vec<MatchSuggestion>,
     /// The invertible patch from the before graph to the after graph.
     pub delta: Delta,
     /// Counts of what changed.
@@ -81,13 +70,33 @@ pub struct DiffResult {
     pub(crate) index: DiffIndex,
 }
 
-// The lookups find a position in a table built on first use, then check that the element at
-// that position is still there and still the one asked for: the vectors are public, and a
-// caller may have changed them since.
 impl DiffResult {
+    /// Union nodes sorted by id.
+    pub fn nodes(&self) -> &[UnionNode] {
+        &self.nodes
+    }
+
+    /// Union edges sorted by id.
+    pub fn edges(&self) -> &[UnionEdge] {
+        &self.edges
+    }
+
+    /// Hunks sorted by `order`.
+    pub fn hunks(&self) -> &[Hunk] {
+        &self.hunks
+    }
+
+    /// Matches not implied by equal ids (methods `hint` and `similarity`), sorted by `after`.
+    pub fn matches(&self) -> &[NodeMatch] {
+        &self.matches
+    }
+
+    /// Plausible pairings that were not applied, sorted by score.
+    pub fn suggestions(&self) -> &[MatchSuggestion] {
+        &self.suggestions
+    }
+
     /// The union node with this union id.
-    ///
-    /// Indexes `nodes` as they are at the first node lookup; see [`DiffResult`].
     pub fn node(&self, id: &str) -> Option<&UnionNode> {
         self.index
             .node(&self.nodes, id)
@@ -95,8 +104,6 @@ impl DiffResult {
             .filter(|n| n.id == id)
     }
     /// The union node of this before-version id.
-    ///
-    /// Indexes `nodes` as they are at the first node lookup; see [`DiffResult`].
     pub fn node_by_before(&self, id: &str) -> Option<&UnionNode> {
         self.index
             .node_by_before(&self.nodes, id)
@@ -104,8 +111,6 @@ impl DiffResult {
             .filter(|n| n.before_id.as_deref() == Some(id))
     }
     /// The union node of this after-version id.
-    ///
-    /// Indexes `nodes` as they are at the first node lookup; see [`DiffResult`].
     pub fn node_by_after(&self, id: &str) -> Option<&UnionNode> {
         self.index
             .node_by_after(&self.nodes, id)
@@ -113,8 +118,6 @@ impl DiffResult {
             .filter(|n| n.after_id.as_deref() == Some(id))
     }
     /// The union edge with this union id.
-    ///
-    /// Indexes `edges` as they are at the first edge lookup; see [`DiffResult`].
     pub fn edge(&self, id: &str) -> Option<&UnionEdge> {
         self.index
             .edge(&self.edges, id)
@@ -122,8 +125,6 @@ impl DiffResult {
             .filter(|e| e.id == id)
     }
     /// The hunk with this id.
-    ///
-    /// Indexes `hunks` as they are at the first hunk lookup; see [`DiffResult`].
     pub fn hunk(&self, id: &str) -> Option<&Hunk> {
         self.index
             .hunk(&self.hunks, id)
@@ -131,9 +132,6 @@ impl DiffResult {
             .filter(|h| h.id == id)
     }
     /// Incident union edges (both directions), sorted by id.
-    ///
-    /// Indexes `edges` as they are at the first edge lookup, and leaves out what no longer
-    /// touches the node at an indexed position; see [`DiffResult`].
     pub fn edges_of(&self, id: &str) -> impl Iterator<Item = &UnionEdge> {
         self.index
             .edges_of(&self.edges, id)

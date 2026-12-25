@@ -929,7 +929,7 @@ fn diff_graphs(
     markdown.watch = options.watch_attrs.as_deref();
     markdown.hunk_limit = hunk_limit;
     let text = render_markdown(&run.result, &markdown)?;
-    let total = run.result.hunks.len();
+    let total = run.result.hunks().len();
     let listed = if hunk_limit == 0 {
         total
     } else {
@@ -964,7 +964,7 @@ fn list_changes(
     let mut lines = Vec::new();
     let mut hunks = Vec::new();
     // Count every match, but only format and retain the requested page.
-    for hunk in diff.hunks.iter().filter(|h| filter.matches(h)) {
+    for hunk in diff.hunks().iter().filter(|h| filter.matches(h)) {
         total += 1;
         if total <= offset || hunks.len() == limit {
             continue;
@@ -992,16 +992,16 @@ fn list_changes(
     let start = offset.min(total);
     let end = start + hunks.len();
     let next = (end < total).then_some(end);
-    let mut text = if diff.hunks.is_empty() {
+    let mut text = if diff.hunks().is_empty() {
         "The graphs are the same: no hunks.".to_owned()
     } else if total == 0 {
         "No hunks match the filters.".to_owned()
-    } else if start == end && total < diff.hunks.len() {
+    } else if start == end && total < diff.hunks().len() {
         format!("No hunks from offset {offset}: {total} matched the filters.")
     } else if start == end {
         format!("No hunks from offset {offset}: the diff has {total}.")
     } else {
-        let heading = if total < diff.hunks.len() {
+        let heading = if total < diff.hunks().len() {
             "Matching hunks"
         } else {
             "Hunks"

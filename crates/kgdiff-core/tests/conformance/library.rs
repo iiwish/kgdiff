@@ -433,7 +433,7 @@ pub fn titles(case: &Case) -> Result<Vec<u8>, String> {
     let mut out = Object::new();
     for locale in [kgdiff_core::Locale::En, kgdiff_core::Locale::ZhCn] {
         let mut list = Vec::new();
-        for hunk in &result.hunks {
+        for hunk in result.hunks() {
             let (title, subtitle) =
                 kgdiff_core::format_hunk(hunk, &result, locale).map_err(|e| e.message)?;
             let mut entry = Object::new();

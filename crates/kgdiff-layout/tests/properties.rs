@@ -86,7 +86,7 @@ fn same(a: Point, b: Point) -> bool {
 
 /// The positions the diff's graphs carry (what an anchored layout keeps).
 fn known(diff: &DiffResult) -> Vec<(JsStr, Point)> {
-    diff.nodes
+    diff.nodes()
         .iter()
         .filter_map(|n| {
             let p = n

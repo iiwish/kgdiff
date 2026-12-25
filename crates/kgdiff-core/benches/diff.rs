@@ -62,7 +62,7 @@ fn diff_to_json_and_back_10k(bencher: divan::Bencher) {
     bencher.bench(|| {
         let written = json::to_string(&diff_to_json(&result));
         let read = diff_from_json(&json::parse(&text).expect("json")).expect("read");
-        (written.len(), read.nodes.len())
+        (written.len(), read.nodes().len())
     });
 }
 

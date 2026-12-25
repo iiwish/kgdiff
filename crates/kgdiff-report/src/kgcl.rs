@@ -164,7 +164,7 @@ pub struct Kgcl {
 pub fn render_kgcl(diff: &DiffResult, options: &KgclOptions<'_>) -> Result<Kgcl, KgdiffError> {
     let ops = &diff.delta.ops;
     let mut owned = vec![false; ops.len()];
-    for hunk in &diff.hunks {
+    for hunk in diff.hunks() {
         for &i in &hunk.ops {
             match owned.get_mut(i) {
                 Some(slot) => *slot = true,
@@ -181,7 +181,7 @@ pub fn render_kgcl(diff: &DiffResult, options: &KgclOptions<'_>) -> Result<Kgcl,
     // The operations of no hunk: a delta's preamble of ignored attributes and id changes.
     let preamble: Vec<usize> = (0..ops.len()).filter(|&i| !owned[i]).collect();
     out.ops(diff, &preamble, &Plan::default());
-    for hunk in &diff.hunks {
+    for hunk in diff.hunks() {
         let plan = Plan::of(diff, hunk, &out);
         match hunk.kind {
             HunkKind::Split => out.split_note(diff, hunk),

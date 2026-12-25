@@ -79,7 +79,7 @@ fn graph(text: &str) -> Value {
 /// The hunk ids of a diff, sorted: a set, without the review order.
 fn ids(before: &Value, after: &Value, options: &DiffOptions) -> Vec<String> {
     let d = diff(before, after, options).unwrap();
-    let mut ids: Vec<JsStr> = d.hunks.iter().map(|h| h.id.clone()).collect();
+    let mut ids: Vec<JsStr> = d.hunks().iter().map(|h| h.id.clone()).collect();
     ids.sort();
     ids.iter().map(ToString::to_string).collect()
 }
@@ -104,7 +104,7 @@ fn changes(from: &[String], to: &[String]) -> Vec<String> {
 /// The ids of `from` that `to` has not, and the ids of `to` that `from` has not.
 fn moved(from: &DiffResult, to: &DiffResult) -> (Vec<JsStr>, Vec<JsStr>) {
     let only = |x: &DiffResult, y: &DiffResult| -> Vec<JsStr> {
-        x.hunks
+        x.hunks()
             .iter()
             .filter(|h| y.hunk(&h.id).is_none())
             .map(|h| h.id.clone())
@@ -249,7 +249,7 @@ fn names_a_hunk_by_its_kind_and_its_anchor() {
     )
     .unwrap();
     let mut hunks: Vec<(String, &str, String)> = d
-        .hunks
+        .hunks()
         .iter()
         .map(|h| (h.id.to_string(), h.kind.as_str(), h.anchor.to_string()))
         .collect();
@@ -390,7 +390,7 @@ proptest! {
     ) {
         let d = diff(&a.to_value(), &b.to_value(), &options).unwrap();
         let mut seen: Vec<&JsStr> = Vec::new();
-        for h in &d.hunks {
+        for h in d.hunks() {
             prop_assert_eq!(h.id.to_string(), format!("{}:{}", h.kind.as_str(), h.anchor));
             prop_assert!(!seen.contains(&&h.id));
             seen.push(&h.id);
@@ -453,7 +453,7 @@ proptest! {
         let d2 = diff(&a, &more.to_value(), &options).unwrap();
         // The hunks that held `x` or an edge change of `x`, and the hunk that holds `x` now.
         let mut held: Vec<Option<&JsStr>> = vec![d1.node(x).and_then(|n| n.hunk.as_ref())];
-        held.extend(d1.edges.iter().filter(|e| e.source == x.as_str()).map(|e| e.hunk.as_ref()));
+        held.extend(d1.edges().iter().filter(|e| e.source == x.as_str()).map(|e| e.hunk.as_ref()));
         let holds = d2.node(x).and_then(|n| n.hunk.as_ref());
         prop_assert!(holds.is_some());
         let (gone, fresh) = moved(&d1, &d2);
@@ -491,7 +491,7 @@ proptest! {
         let d2 = diff(&a, &more.to_value(), &options).unwrap();
         // The hunk that takes the edge, and the hunks that held what it holds.
         let takes = d2
-            .edges
+            .edges()
             .iter()
             .find(|e| e.predicate == "fresh-predicate")
             .and_then(|e| e.hunk.as_ref());
@@ -623,7 +623,7 @@ fn hunks_merged_for_a_cycle_take_the_id_of_another_member() {
         let changed_node = of(r#"{"id":"n","attrs":{"k":1}}"#, &edges);
         let d = diff(&before, &changed_node, &options).unwrap();
         let hunks: Vec<(String, Vec<String>)> = d
-            .hunks
+            .hunks()
             .iter()
             .map(|h| {
                 (
@@ -654,7 +654,7 @@ fn hunks_that_come_to_require_each_other() {
         let back = r#",{"source":"n","target":"a9","predicate":"birthplaceOf"}"#;
         let d = diff(&graph(CURIE), &graph(&after(back)), &options).unwrap();
         let hunks: Vec<(String, Vec<String>)> = d
-            .hunks
+            .hunks()
             .iter()
             .map(|h| {
                 (

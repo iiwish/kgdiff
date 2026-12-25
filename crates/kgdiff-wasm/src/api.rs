@@ -216,8 +216,8 @@ pub fn apply_delta_json(graph: &str, delta: &str, options_text: &str) -> Result<
 pub fn hunk_titles_json(document: &str, locale: &str) -> Result<String> {
     let result = diff_from_json(&parse(document, "the diff")?)?;
     let locale = Locale::from_name(locale);
-    let mut titles = Vec::with_capacity(result.hunks.len());
-    for hunk in &result.hunks {
+    let mut titles = Vec::with_capacity(result.hunks().len());
+    for hunk in result.hunks() {
         let (title, subtitle) = format_hunk(hunk, &result, locale)?;
         let mut entry = Object::new();
         entry.insert("id", &hunk.id);

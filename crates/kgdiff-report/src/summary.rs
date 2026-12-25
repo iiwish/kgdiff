@@ -514,7 +514,7 @@ pub fn render_summary(
     let watched = watched_changes(diff, &ctx.watch());
     let m = messages(ctx.locale);
     let paint = &ctx.paint;
-    let groups = group_by_phase(&diff.hunks);
+    let groups = group_by_phase(diff.hunks());
     let mut shown = 0;
     let budget = if ctx.limit > 0 { ctx.limit } else { usize::MAX };
     let mut listed = Vec::new();
@@ -759,12 +759,12 @@ pub fn render_name_status(
     ctx: &TextContext,
     aligned: bool,
 ) -> Result<String, KgdiffError> {
-    if diff.hunks.is_empty() {
+    if diff.hunks().is_empty() {
         return Ok(String::new());
     }
     let paint = &ctx.paint;
     let mut rows = Vec::new();
-    for hunk in &diff.hunks {
+    for hunk in diff.hunks() {
         let (title, _) = kgdiff_core::format_hunk(hunk, diff, ctx.locale)?;
         rows.push((
             hunk,

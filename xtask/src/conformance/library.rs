@@ -184,7 +184,7 @@ fn titles(result: &DiffResult) -> Result<Value, String> {
     let mut out = Object::new();
     for locale in [Locale::En, Locale::ZhCn] {
         let mut list = Vec::new();
-        for hunk in &result.hunks {
+        for hunk in result.hunks() {
             let (title, subtitle) = format_hunk(hunk, result, locale).map_err(|e| e.message)?;
             let mut entry = Object::new();
             entry.insert("id", &hunk.id);

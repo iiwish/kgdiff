@@ -151,10 +151,10 @@ impl Overview {
 /// `overview`.
 pub fn overview(diff: &DiffResult) -> Overview {
     let mut out = Overview {
-        hunks: diff.hunks.len(),
+        hunks: diff.hunks().len(),
         ..Overview::default()
     };
-    for h in &diff.hunks {
+    for h in diff.hunks() {
         let n = h.nodes.len() + h.edges.len();
         let count = &mut out.phases[phase_index(h.phase)];
         count.hunks += 1;
@@ -249,7 +249,7 @@ pub fn watched_changes(diff: &DiffResult, watch: &[String]) -> Vec<(String, Vec<
     if watched.is_empty() {
         return by_hunk;
     }
-    for hunk in &diff.hunks {
+    for hunk in diff.hunks() {
         let mut keys: IndexSet<&str> = IndexSet::default();
         for id in &hunk.nodes {
             for facet in diff.node(id).map_or(&[][..], |n| &n.facets[..]) {
@@ -318,7 +318,7 @@ fn short_name(label: &str) -> String {
 /// node is reported removed or the after node added. Highest score first, then by ids.
 pub fn possible_matches(diff: &DiffResult) -> Vec<PossibleMatch> {
     let mut list = Vec::new();
-    for s in &diff.suggestions {
+    for s in diff.suggestions() {
         let before = diff.node_by_before(&s.before);
         let after = diff.node_by_after(&s.after);
         if before.map(|n| n.status) != Some(ChangeStatus::Removed)

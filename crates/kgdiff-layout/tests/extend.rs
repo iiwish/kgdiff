@@ -216,13 +216,13 @@ fn rejects_ids_that_are_not_in_the_diff() {
 fn packs_nodes_without_a_placed_neighbour_beside_the_bounds() {
     let Case { diff, scoped, .. } = case();
     let target = diff
-        .nodes
+        .nodes()
         .iter()
         .find(|n| {
             !scoped.positions.contains_key(n.id.as_str()) && diff.edges_of(&n.id).next().is_none()
         })
         .or_else(|| {
-            diff.nodes.iter().rev().find(|n| {
+            diff.nodes().iter().rev().find(|n| {
                 !scoped.positions.contains_key(n.id.as_str())
                     && !hidden_neighbours(&diff, &scoped, &n.id).is_empty()
             })
@@ -252,7 +252,7 @@ fn extends_an_empty_layout_with_finite_positions() {
     )
     .unwrap();
     assert!(none.positions.is_empty());
-    let ids: Vec<JsStr> = diff.nodes.iter().take(5).map(|n| n.id.clone()).collect();
+    let ids: Vec<JsStr> = diff.nodes().iter().take(5).map(|n| n.id.clone()).collect();
     let grown = extend_layout(&diff, &none, &ids, &LayoutOptions::default()).unwrap();
     assert_eq!(grown.positions.len(), 5);
     assert!(

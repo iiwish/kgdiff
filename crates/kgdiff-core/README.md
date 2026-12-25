@@ -20,7 +20,7 @@ let after = json::parse(r#"{"nodes":[{"id":"a","label":"Ada Lovelace"}],"edges":
 let result = diff(&before, &after, &DiffOptions::default())?;
 
 assert_eq!(result.stats.nodes.modified, 1);
-let (title, _subtitle) = format_hunk(&result.hunks[0], &result, Locale::En)?;
+let (title, _subtitle) = format_hunk(&result.hunks()[0], &result, Locale::En)?;
 assert_eq!(title, "Renamed “Ada” → “Ada Lovelace”");
 
 // The kgdiff.diff document, as `kgdiff --json` writes it.

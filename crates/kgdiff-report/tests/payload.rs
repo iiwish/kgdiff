@@ -162,7 +162,7 @@ fn a_given_layout_appears_unchanged() {
 fn a_given_layout_of_the_changes_inlines_the_compute_add_on() {
     let diff = chain("n", 12, 12);
     let layout = changes_only(&diff);
-    assert!(layout.positions.len() < diff.nodes.len());
+    assert!(layout.positions.len() < diff.nodes().len());
     let payload = report_payload_with(&diff, ReportLayout::Given(&layout), &info()).unwrap();
     assert_eq!(member(&payload, "layout"), Some(&layout_to_json(&layout)));
     assert!(needs_compute(&payload));

@@ -223,8 +223,8 @@ pub struct LayoutInput<'a> {
 impl<'a> From<&'a DiffResult> for LayoutInput<'a> {
     fn from(diff: &'a DiffResult) -> LayoutInput<'a> {
         LayoutInput {
-            nodes: &diff.nodes,
-            edges: &diff.edges,
+            nodes: diff.nodes(),
+            edges: diff.edges(),
         }
     }
 }
