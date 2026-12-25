@@ -125,14 +125,14 @@ the packed diff and the layout inside that payload.
 kgdiff recognises the shape of the JSON (d3 / NetworkX node-link, Cytoscape.js, AntV G6 v5,
 graphology, vis-network) and reads these fields:
 
-| Concept                  | Fields                             |
-| ------------------------ | ---------------------------------- |
-| node id                  | `id`, `key`, `data.id`             |
-| label                    | `label`, `name`, `title`           |
-| types                    | `type`, `types`, `category`, …     |
-| aliases                  | `aliases`, `synonyms`              |
-| edges                    | `edges`, `links`, `elements.edges` |
-| deprecation, replacement | `deprecated`, `replacedBy`         |
+| Concept                  | Fields                                               |
+| ------------------------ | ---------------------------------------------------- |
+| node id                  | `id`, `key`, `data.id`                               |
+| label                    | `label`, `name`, `title`                             |
+| types                    | `type`, `types`, `category`, `labels`, `entity_type` |
+| aliases                  | `aliases`, `synonyms`                                |
+| edges                    | `edges`, `links`, `elements.edges`                   |
+| deprecation, replacement | `deprecated`, `replacedBy`                           |
 
 Other node fields become attributes. Fields that only matter for drawing (rendering state, styles,
 shape types) are dropped with a warning.
@@ -198,9 +198,10 @@ One limit: the `<default>` values of a document may add as many fields as the fi
 (a million for a small file). A file whose defaults add more is refused, because a default costs
 the file one line and the graph a field on every node.
 
-LightRAG keeps the type of an entity in `entity_type`, which is not one of the type fields: it is
-an attribute unless you name it, with `json.fields.type` of `parseGraph` (the field overrides of
-the JSON reader apply to GraphML too).
+JSON, GraphML and GEXF read node types in the order shown in the table. By default, kgdiff uses
+LightRAG's `entity_type` as the node type and omits it from `attrs`. If an earlier field such as
+`type` or `category` supplies the type, `entity_type` stays in `attrs`. For vis-network, kgdiff
+tries `group` after `entity_type`. To select a specific field, set `json.fields.type` in `parseGraph`.
 
 ## GEXF
 

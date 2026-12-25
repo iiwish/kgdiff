@@ -951,8 +951,15 @@ fn as_record(value: Option<&Value>) -> Option<Object> {
 }
 
 const LABEL_KEYS: &[&str] = &["label", "name", "title"];
-const TYPE_KEYS: &[&str] = &["type", "types", "category", "labels"];
-const VIS_TYPE_KEYS: &[&str] = &["type", "types", "category", "labels", "group"];
+const TYPE_KEYS: &[&str] = &["type", "types", "category", "labels", "entity_type"];
+const VIS_TYPE_KEYS: &[&str] = &[
+    "type",
+    "types",
+    "category",
+    "labels",
+    "entity_type",
+    "group",
+];
 const ALIAS_KEYS: &[&str] = &["aliases", "synonyms"];
 /// `interaction` is Cytoscape's (desktop) name for the relation type.
 const PREDICATE_KEYS: &[&str] = &["predicate", "relation", "rel", "type", "interaction"];
@@ -1512,6 +1519,21 @@ mod tests {
 
     fn error(text: &str) -> String {
         parse_json_text(text, true).unwrap_err().message
+    }
+
+    #[test]
+    fn vis_prefers_entity_type_to_group() {
+        let data = parse_json_text(
+            r#"{"nodes":[{"id":"a","group":"team","entity_type":"person"},{"id":"b","group":"team"}],
+                "edges":[{"from":"a","to":"b"}]}"#,
+            true,
+        )
+        .unwrap();
+        let result = parse_json(&data, &JsonFields::default(), &mut Warnings::new()).unwrap();
+        assert_eq!(
+            json::to_string(result.graph.get("nodes").unwrap()),
+            r#"[{"id":"a","type":"person","attrs":{"group":"team"}},{"id":"b","type":"team"}]"#
+        );
     }
 
     #[test]

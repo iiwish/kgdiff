@@ -102,14 +102,14 @@ kgdiff  zoo v1 → v2                              节点 3 → 4 · 关系 2 �
 
 kgdiff 会识别 JSON 的结构（d3 / NetworkX node-link、Cytoscape.js、AntV G6 v5、graphology、vis-network），并读取以下字段：
 
-| 概念       | 字段                               |
-| ---------- | ---------------------------------- |
-| 节点 id    | `id`、`key`、`data.id`             |
-| 标签       | `label`、`name`、`title`           |
-| 类型       | `type`、`types`、`category`……      |
-| 别名       | `aliases`、`synonyms`              |
-| 关系       | `edges`、`links`、`elements.edges` |
-| 废弃与替代 | `deprecated`、`replacedBy`         |
+| 概念       | 字段                                                 |
+| ---------- | ---------------------------------------------------- |
+| 节点 id    | `id`、`key`、`data.id`                               |
+| 标签       | `label`、`name`、`title`                             |
+| 类型       | `type`、`types`、`category`、`labels`、`entity_type` |
+| 别名       | `aliases`、`synonyms`                                |
+| 关系       | `edges`、`links`、`elements.edges`                   |
+| 废弃与替代 | `deprecated`、`replacedBy`                           |
 
 节点的其他字段会成为属性。只和绘制有关的字段（渲染状态、样式、形状类型）会被丢弃，并给出警告。
 
@@ -151,7 +151,7 @@ kgdiff 不读取的内容会略过并给出警告，不会报错：
 
 有一个限制：一份文档的 `<default>` 最多可以补出和文件字节数一样多的字段（小文件按一百万算）。超过的文件会被拒绝，因为一个默认值在文件里只占一行，却要给图里每个节点加一个字段。
 
-LightRAG 把实体的类型放在 `entity_type` 里，它不在类型字段之列：除非你用 `parseGraph` 的 `json.fields.type` 指明，否则它只是一个属性（JSON 读取器的字段覆盖对 GraphML 同样生效）。
+JSON、GraphML 和 GEXF 默认按表中顺序读取节点类型。若没有更优先的类型字段，kgdiff 会用 LightRAG 的 `entity_type` 作为节点类型，并从 `attrs` 中移除该字段。若已有 `type` 或 `category`，`entity_type` 会保留在 `attrs` 中。vis-network 还会在 `entity_type` 之后尝试 `group`。可用 `parseGraph` 的 `json.fields.type` 指定要读取的字段。
 
 ## GEXF
 

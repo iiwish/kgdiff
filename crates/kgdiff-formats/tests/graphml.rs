@@ -154,6 +154,39 @@ fn what_an_editor_adds_is_merged_skipped_or_dropped_with_a_warning() {
 }
 
 #[test]
+fn lightrag_entity_type_is_consumed_by_default() {
+    for result in [graphml(DIRECTED), parse(DIRECTED_JSON, FormatId::Json)] {
+        assert_eq!(
+            element(&result, "nodes", |n| has(n, "id", "1")),
+            r#"{"id":"1","type":"person","attrs":{"description":"Wrote the first program","entity_id":"Ada","source_id":"chunk-1"}}"#
+        );
+    }
+}
+
+#[test]
+fn explicit_entity_type_overrides_type() {
+    let xml = r#"<graphml>
+        <key id="a" for="node" attr.name="entity_type" attr.type="string"/>
+        <key id="b" for="node" attr.name="type" attr.type="string"/>
+        <graph edgedefault="directed">
+            <node id="1"><data key="a">person</data><data key="b">author</data></node>
+        </graph>
+    </graphml>"#;
+    assert_eq!(
+        element(&graphml(xml), "nodes", |_| true),
+        r#"{"id":"1","type":"author","attrs":{"entity_type":"person"}}"#
+    );
+    let mut options = ParseOptions::default();
+    options.format = Some(FormatId::GraphMl);
+    options.json.r#type = Some("entity_type".to_owned());
+    let result = parse_graph(xml, &options).unwrap();
+    assert_eq!(
+        element(&result, "nodes", |_| true),
+        r#"{"id":"1","type":"person","attrs":{"type":"author"}}"#
+    );
+}
+
+#[test]
 fn the_json_field_overrides_apply() {
     let mut options = ParseOptions::default();
     options.format = Some(FormatId::GraphMl);

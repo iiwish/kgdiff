@@ -77,6 +77,44 @@ fn edges_without_ids(result: &ParseResult) -> Vec<String> {
 }
 
 #[test]
+fn entity_type_follows_category_unless_explicitly_selected() {
+    let xml = r#"<gexf><graph>
+        <attributes class="node">
+            <attribute id="0" title="entity_type" type="string"/>
+            <attribute id="1" title="category" type="string"/>
+        </attributes>
+        <nodes>
+            <node id="a"><attvalues><attvalue for="0" value="person"/></attvalues></node>
+            <node id="b"><attvalues>
+                <attvalue for="0" value="person"/><attvalue for="1" value="author"/>
+            </attvalues></node>
+        </nodes>
+    </graph></gexf>"#;
+    let json = r#"{"nodes":[{"id":"a","entity_type":"person"},
+        {"id":"b","entity_type":"person","category":"author"}],"links":[]}"#;
+    for (text, format) in [(xml, FormatId::Gexf), (json, FormatId::Json)] {
+        let result = parse(text, format);
+        assert_eq!(
+            element(&result, "nodes", |n| has(n, "id", "a")),
+            r#"{"id":"a","type":"person"}"#
+        );
+        assert_eq!(
+            element(&result, "nodes", |n| has(n, "id", "b")),
+            r#"{"id":"b","type":"author","attrs":{"entity_type":"person"}}"#
+        );
+
+        let mut options = ParseOptions::default();
+        options.format = Some(format);
+        options.json.r#type = Some("entity_type".to_owned());
+        let result = parse_graph(text, &options).unwrap();
+        assert_eq!(
+            element(&result, "nodes", |n| has(n, "id", "b")),
+            r#"{"id":"b","type":"person","attrs":{"category":"author"}}"#
+        );
+    }
+}
+
+#[test]
 fn the_same_graph_as_gexf_and_as_node_link_json() {
     for (xml, node_link) in [(UNDIRECTED, UNDIRECTED_JSON), (DIRECTED, DIRECTED_JSON)] {
         let from_xml = gexf(xml);
